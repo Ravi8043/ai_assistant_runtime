@@ -18,7 +18,8 @@ class OllamaClient(BaseLLM):
     ) -> str:
 
         # Ollama SDK uses chat format
-        response = ollama.chat(
+        client = ollama.AsyncClient()
+        response = await client.chat(
             model=self.model,
             messages=[
                 {

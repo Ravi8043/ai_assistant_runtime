@@ -1,6 +1,4 @@
 from dotenv import load_dotenv
-from langchain_groq import ChatGroq
-
 from assist_runtime.llm.core.base import BaseLLM
 
 
@@ -11,9 +9,10 @@ class GroqClient(BaseLLM):
 
     def __init__(
         self,
-        model: str = "qwen/qwen3-32b"
+        model: str = "openai/gpt-oss-120b"
     ):
 
+        from langchain_groq import ChatGroq
         self.client = ChatGroq(
             model=model
         )

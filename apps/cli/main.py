@@ -5,16 +5,9 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 
-from assist_runtime.services.chat_service import ChatService
-from assist_runtime.config.logging import setup_logging
-from assist_runtime.workflows.repo_analysis.workflow import RepoAnalysisWorkflow
-from assist_runtime.workflows.document_summary.workflow import DocumentSummaryWorkflow
-from assist_runtime.workflows.repo_qa.workflow import RepoQAWorkflow
 from assist_runtime.workflows.state import WorkflowState
-from assist_runtime.llm.client import UnifiedLLMClient
-from assist_runtime.memory.embedders.sentence_transformer import SentenceTransformerEmbedder
-from assist_runtime.memory.vector_store.chroma import ChromaVectorStore
-from assist_runtime.memory.retrieval.retriever import Retriever
+from assist_runtime.config.logging import setup_logging
+
 
 setup_logging(debug_mode=True)
 
@@ -60,6 +53,7 @@ def jarvis(
     if ctx.invoked_subcommand:
         return
 
+    from assist_runtime.services.chat_service import ChatService
     service = ChatService()
 
     # One-shot mode
@@ -82,7 +76,7 @@ def jarvis(
 
     # REPL mode
     console.print(
-        "[bold green]Jarvis Runtime Started[/bold green]"
+        "[bold red]Jarvis Runtime Started[/bold red]"
     )
 
     console.print(
@@ -143,6 +137,10 @@ def analyze(
 ):
     """Run the repository analysis workflow."""
     console.print(f"[bold cyan]Starting Repo Analysis on {repo_path}...[/bold cyan]")
+    
+    from assist_runtime.workflows.repo_analysis.workflow import RepoAnalysisWorkflow
+    from assist_runtime.llm.client import UnifiedLLMClient
+    
     workflow = RepoAnalysisWorkflow()
     llm_client = UnifiedLLMClient()
     
@@ -163,6 +161,10 @@ def summarize(
 ):
     """Run the document summarization workflow."""
     console.print(f"[bold cyan]Starting Document Summarization...[/bold cyan]")
+    
+    from assist_runtime.workflows.document_summary.workflow import DocumentSummaryWorkflow
+    from assist_runtime.llm.client import UnifiedLLMClient
+    
     workflow = DocumentSummaryWorkflow()
     llm_client = UnifiedLLMClient()
     
@@ -184,6 +186,13 @@ def ask(
 ):
     """Ask a question about the repository using Q&A workflow."""
     console.print(f"[bold cyan]Answering question: {question}[/bold cyan]")
+    
+    from assist_runtime.workflows.repo_qa.workflow import RepoQAWorkflow
+    from assist_runtime.llm.client import UnifiedLLMClient
+    from assist_runtime.memory.embedders.sentence_transformer import SentenceTransformerEmbedder
+    from assist_runtime.memory.vector_store.chroma import ChromaVectorStore
+    from assist_runtime.memory.retrieval.retriever import Retriever
+
     workflow = RepoQAWorkflow()
     llm_client = UnifiedLLMClient()
     embedder = SentenceTransformerEmbedder()

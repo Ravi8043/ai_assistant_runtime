@@ -1,8 +1,6 @@
 from typing import List
 import logging
 
-from sentence_transformers import SentenceTransformer
-
 from assist_runtime.memory.embedders.base import BaseEmbedder
 from assist_runtime.memory.exceptions import MemoryLoadError
 
@@ -21,6 +19,7 @@ class SentenceTransformerEmbedder(BaseEmbedder):
             f"Loading SentenceTransformer model: {model_name}"
         )
         
+        from sentence_transformers import SentenceTransformer
         self.model = SentenceTransformer(
             model_name,
             **kwargs

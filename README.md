@@ -2,6 +2,23 @@
 
 A powerful, LangGraph-powered AI Assistant designed to serve as an autonomous coding and system management companion. It leverages reasoning models to plan, execute tools, reflect on outcomes, and synthesize final responses.
 
+## 📚 Documentation Suite
+
+Comprehensive architecture, child module reference, and agent guidelines are available in the [`docs/`](docs/) directory:
+
+- 🗺️ **[Master Architecture Index](docs/INDEX.md)**: High-level overview, system topology, codebase file map, and technology stack.
+- 🤖 **[Agent Architecture & Onboarding Guide](docs/AGENT_GUIDE.md)**: **Essential reading for AI agents & contributors**. Mental model, state invariants, cache offloading, and extension playbooks.
+- 🚀 **[Next Phase & Remaining Work Roadmap](docs/NEXT_PHASE_ROADMAP.md)**: Technical audit of empty stubs, persistence upgrades, streaming, and phased milestones.
+- 📦 **[Modular Subsystem Reference](docs/INDEX.md#2-modular-subsystem-breakdowns-docsmodules)**:
+  - [01. Graph Orchestration](docs/modules/01_graph_orchestration.md) (LangGraph state machine & 6 nodes)
+  - [02. LLM & Structured Parsing](docs/modules/02_llm_core_parsing.md) (UnifiedLLMClient, Groq, Ollama, reasoning tag parsing)
+  - [03. Memory & RAG Pipeline](docs/modules/03_memory_rag.md) (Loaders, chunkers, embedders, persistent ChromaDB)
+  - [04. Runtime Services & Tracing](docs/modules/04_runtime_caching_tracing.md) (RuntimeCache, PromptBuilder, WorkflowTracer, SummarizationService)
+  - [05. Tool System & Filesystem](docs/modules/05_tools_filesystem.md) (ToolRegistry, ToolExecutor, 6 built-in filesystem tools)
+  - [06. Pre-built Workflows & Artifacts](docs/modules/06_workflows_artifacts.md) (SequentialWorkflow, GraphWorkflow, ArtifactWriter)
+  - [07. CLI, Configuration & Testing](docs/modules/07_apps_cli_config_tests.md) (Typer CLI, logging setup, test suites)
+
+
 ## Architecture
 
 The orchestration engine uses **LangGraph** to manage a robust state machine workflow:
