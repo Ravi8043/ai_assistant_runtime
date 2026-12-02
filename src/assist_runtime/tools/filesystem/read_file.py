@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from assist_runtime.tools.base import BaseTool
+from assist_runtime.tools.filesystem.security import is_sensitive_path
 
 
 
@@ -14,14 +15,27 @@ class ReadFileTool(BaseTool):
         
         path_str = input_data.get("path", ".") #default to current directory if no path provided
 
-        path = Path(path_str).expanduser()
+        path = self.resolve_path(path_str)
 
-        if not path.exists():
-            raise FileNotFoundError(path)
+        if is_sensitive_path(path):
+            return {"success": False, "error": "Reading credential and private-key files is disabled"}
+
+        if not path.exists() or not path.is_file():
+            return {"success": False, "error": f"File does not exist or is not a file: {path.name}"}
+        if path.stat().st_size > 1_000_000:
+            return {"success": False, "error": "File exceeds the 1 MB read limit"}
+
+        content = path.read_text(encoding="utf-8", errors="replace")
+        limit = 80_000
+        truncated = len(content) > limit
+        if truncated:
+            content = content[:limit] + "\n[truncated; full file remains available on disk]"
 
         return {
             "success": True,
-            "content": path.read_text(encoding="utf-8")
+            "path": str(path.relative_to(self.resolve_path("."))),
+            "content": content,
+            "truncated": truncated,
             }
 
 

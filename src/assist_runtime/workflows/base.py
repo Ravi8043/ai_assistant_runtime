@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Coroutine
 import time
+from datetime import datetime, timezone
 from langgraph.graph import StateGraph, START, END
 
 from assist_runtime.workflows.state import WorkflowState
@@ -54,30 +55,39 @@ class SequentialWorkflow(BaseWorkflow):
     def _make_node(self, step_func):
         async def node_func(state_dict: dict):
             state_obj = WorkflowState(**state_dict)
-            
+            state_obj.current_step = step_func.__name__
+            if not state_obj.pending_steps:
+                state_obj.pending_steps = [step.__name__ for step in self.steps]
             start_time = time.time()
             WorkflowTracer.on_node_start(state_obj.workflow_id, step_func.__name__)
-            
-            result_state = await step_func(state_obj)
-            
-            duration = (time.time() - start_time) * 1000
-            WorkflowTracer.on_node_complete(result_state.workflow_id, step_func.__name__, duration)
-            
-            return result_state.model_dump()
+            try:
+                result_state = await step_func(state_obj)
+                if step_func.__name__ not in result_state.completed_steps:
+                    result_state.completed_steps.append(step_func.__name__)
+                result_state.pending_steps = [name for name in result_state.pending_steps if name != step_func.__name__]
+                duration = (time.time() - start_time) * 1000
+                WorkflowTracer.on_node_complete(result_state.workflow_id, step_func.__name__, duration)
+                return result_state.model_dump()
+            except Exception:
+                state_obj.failed_steps.append(step_func.__name__)
+                state_obj.status = "failed"
+                raise
         return node_func
 
     async def run(self, state: WorkflowState) -> WorkflowResult:
         self.validate_inputs(state)
         state.status = "running"
         
-        WorkflowTracer.on_workflow_start(self.name, state.workflow_id, state.metadata)
-        
         try:
+            state.pending_steps = [step.__name__ for step in self.steps]
+            state.started_at = datetime.now(timezone.utc)
+            WorkflowTracer.on_workflow_start(self.name, state.workflow_id, state.metadata)
             initial_state_dict = state.model_dump()
             final_state_dict = await self.graph.ainvoke(initial_state_dict)
             
             final_state = WorkflowState(**final_state_dict)
             final_state.status = "completed"
+            final_state.completed_at = datetime.now(timezone.utc)
             
             WorkflowTracer.on_workflow_complete(final_state.workflow_id, success=True)
             
@@ -90,6 +100,7 @@ class SequentialWorkflow(BaseWorkflow):
         except Exception as e:
             state.status = "failed"
             state.error = str(e)
+            state.completed_at = datetime.now(timezone.utc)
             WorkflowTracer.on_workflow_complete(state.workflow_id, success=False, error=str(e))
             return WorkflowResult(
                 success=False,
@@ -108,9 +119,9 @@ class GraphWorkflow(BaseWorkflow):
         self.validate_inputs(state)
         state.status = "running"
         
-        WorkflowTracer.on_workflow_start(self.name, state.workflow_id, state.metadata)
-        
         try:
+            state.started_at = datetime.now(timezone.utc)
+            WorkflowTracer.on_workflow_start(self.name, state.workflow_id, state.metadata)
             # LangGraph expects a dict for StateGraph, so we dump and load
             initial_state_dict = state.model_dump()
             final_state_dict = await self.graph.ainvoke(initial_state_dict)
@@ -118,6 +129,7 @@ class GraphWorkflow(BaseWorkflow):
             # Update state with results
             final_state = WorkflowState(**final_state_dict)
             final_state.status = "completed"
+            final_state.completed_at = datetime.now(timezone.utc)
             
             WorkflowTracer.on_workflow_complete(final_state.workflow_id, success=True)
             
@@ -130,6 +142,7 @@ class GraphWorkflow(BaseWorkflow):
         except Exception as e:
             state.status = "failed"
             state.error = str(e)
+            state.completed_at = datetime.now(timezone.utc)
             WorkflowTracer.on_workflow_complete(state.workflow_id, success=False, error=str(e))
             return WorkflowResult(
                 success=False,

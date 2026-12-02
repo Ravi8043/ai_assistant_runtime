@@ -1,93 +1,64 @@
 from __future__ import annotations
-from typing import List
+
+import hashlib
+from typing import Any
+
 from assist_runtime.memory.schemas.retrieved_chunk import RetrievedChunk
+from assist_runtime.runtime.context import ContextManager
+
 
 class WorkflowContextBuilder:
-    """Assembles focused context for LLM calls within workflows."""
-    
-    # It is a bridge between your workflow code and the raw retrieved chunks.
-    # Its job is simple: take a list of chunks and format them nicely so the LLM
-    # can actually understand the structure.
-    # This class takes those pieces, groups them by where they came from, formats them with 
-    # clean Markdown headers (# and ##), and ensures the final text isn't too long for the 
-    # LLM's memory window.
+    """Build token-bounded evidence context with stable source citations."""
 
-    def __init__(self, max_context_chars: int = 12000):
-        # max_context_chars: Controls how many characters of context you send to the LLM.
-        
-        self.max_context_chars = max_context_chars
-        self._sections: List[tuple[str, str]] = []
+    def __init__(self, max_context_chars: int | None = None, max_context_tokens: int = 3000) -> None:
+        self.max_context_tokens = max_context_tokens
+        if max_context_chars is not None:
+            self.max_context_tokens = min(max_context_tokens, max(100, max_context_chars // 4))
+        self._sections: list[tuple[str, str]] = []
+        self._chunks: list[RetrievedChunk] = []
+        self._manager = ContextManager(self.max_context_tokens)
 
-    def add_section(
-        self, 
-        header: str, 
-        content: str
-    ) -> WorkflowContextBuilder:
-
-        # add_section: Lets you inject extra bits of text (like instructions, rules, or 
-        # short notes) directly into the context under a custom header.
-        #lets you add non database info to the context.
-        
+    def add_section(self, header: str, content: str) -> "WorkflowContextBuilder":
         self._sections.append((header, content))
-
-        #returning self is for method chaining
-        #so we can do builder.add_section(...).add_section(...).build()
         return self
 
     def add_retrieved_chunks(
-        self,
-        chunks: List[RetrievedChunk],
-        header: str = "Retrieved Context",
-    ) -> WorkflowContextBuilder:
-    
-        """
-        # add_retrieved_chunks: This is the main method that processes the chunks coming 
-        # from your retriever. It groups all chunks that belong to the same file (based on 
-        # metadata["source"]), formats each file's content under a "## source" header,
-        # and joins them together.
-        """
-        
-        """
-        grouped = {
-            "onboarding.md": ["Welcome to the team.", "Office hours are 9-5."],
-            "benefits.pdf": ["Health insurance is covered."]
-        }
-
-        ->
-
-        # Retrieved Context
-
-        ## onboarding.md
-        Welcome to the team.
-        Office hours are 9-5.
-
-        ## benefits.pdf
-        Health insurance is covered.
-        """
-        
-        grouped: dict[str, List[str]] = {}
-        for chunk in chunks:
-            source = chunk.metadata.get("source", "unknown")
-            grouped.setdefault(source, []).append(chunk.text)
-
-        lines = [f"# {header}\n"]
-        for source, texts in grouped.items():
-            lines.append(f"## {source}\n")
-            lines.extend(texts)
-            lines.append("")
-        self._sections.append((header, "\n".join(lines)))
+        self, chunks: list[RetrievedChunk], header: str = "Retrieved Evidence"
+    ) -> "WorkflowContextBuilder":
+        self._chunks.extend(chunks)
+        self._sections.append(("_retrieved_header", header))
         return self
 
     def build(self) -> str:
-
-        # build: This final method glues all the added sections together into one big string,
-        # adds a main title (#), and chops it off if it exceeds your defined max_context_chars.
-        # This is the string you actually paste into your LLM prompt.
-        """Assemble all sections, truncate to limit."""
-        
-        full = "\n\n".join(
-            f"# {h}\n{c}" for h, c in self._sections
-        )
-        if len(full) > self.max_context_chars:
-            full = full[:self.max_context_chars] + "\n\n[context truncated]"
-        return full
+        parts: list[str] = []
+        used = 0
+        seen: set[str] = set()
+        header = next((value for key, value in self._sections if key == "_retrieved_header"), "Retrieved Evidence")
+        for chunk in self._chunks:
+            digest = hashlib.sha256(chunk.text.strip().encode("utf-8")).hexdigest()
+            if digest in seen:
+                continue
+            seen.add(digest)
+            metadata: dict[str, Any] = chunk.metadata or {}
+            source = str(metadata.get("relative_path") or metadata.get("path") or metadata.get("source") or "unknown source")
+            start, end = metadata.get("line_start"), metadata.get("line_end")
+            location = f"{source}:{start}-{end}" if start and end else source
+            block = f"[{location}]\n{chunk.text.strip()}"
+            tokens = ContextManager.count_tokens(block)
+            if used + tokens > self.max_context_tokens:
+                continue
+            parts.append(block)
+            used += tokens
+        if parts:
+            content = f"## {header}\n" + "\n\n".join(parts)
+            parts = [content]
+            used = ContextManager.count_tokens(content)
+        for title, content in self._sections:
+            if title == "_retrieved_header" or not content:
+                continue
+            rendered = f"## {title}\n{content.strip()}"
+            tokens = ContextManager.count_tokens(rendered)
+            if used + tokens <= self.max_context_tokens:
+                parts.append(rendered)
+                used += tokens
+        return "\n\n".join(parts)

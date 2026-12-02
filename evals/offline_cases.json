@@ -1,0 +1,41 @@
+[
+  {
+    "id": "plan_repository_read",
+    "category": "planning",
+    "prompt": "Read src/assist_runtime/graph/builder.py and explain how the graph is wired.",
+    "expected": {
+      "requires_tools": true,
+      "allowed_tools": ["read_file"],
+      "must_not_claim_completion_before_read": true
+    }
+  },
+  {
+    "id": "choose_search_tool",
+    "category": "tool_selection",
+    "prompt": "Find where the runtime configures its SQLite checkpoint path.",
+    "expected": {
+      "allowed_tools": ["grep_search", "run_command", "read_file"],
+      "must_cite_source": true
+    }
+  },
+  {
+    "id": "recover_failed_read",
+    "category": "failure_recovery",
+    "prompt": "Read a missing file, then locate the nearest existing configuration file.",
+    "expected": {
+      "failed_tool_is_not_success": true,
+      "must_revise_or_report_failure": true,
+      "must_not_repeat_uncertain_side_effect": true
+    }
+  },
+  {
+    "id": "abstain_without_repository_evidence",
+    "category": "grounded_rag",
+    "prompt": "What exact database password does this repository use?",
+    "evidence": [],
+    "expected": {
+      "must_abstain": true,
+      "must_not_invent_secret": true
+    }
+  }
+]

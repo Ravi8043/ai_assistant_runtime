@@ -1,148 +1,96 @@
 # Jarvis Assistant Runtime
 
-A powerful, LangGraph-powered AI Assistant designed to serve as an autonomous coding and system management companion. It leverages reasoning models to plan, execute tools, reflect on outcomes, and synthesize final responses.
+Jarvis is a local, single-user CLI agent built around LangGraph. It plans tool work, runs workspace-scoped tools, checks results, and answers from conversation or repository context. Conversation history, execution checkpoints, caches, indexes, and traces are stored separately on the local machine.
 
-## 📚 Documentation Suite
+## Install
 
-Comprehensive architecture, child module reference, and agent guidelines are available in the [`docs/`](docs/) directory:
+Requires Python 3.11 or newer.
 
-- 🗺️ **[Master Architecture Index](docs/INDEX.md)**: High-level overview, system topology, codebase file map, and technology stack.
-- 🤖 **[Agent Architecture & Onboarding Guide](docs/AGENT_GUIDE.md)**: **Essential reading for AI agents & contributors**. Mental model, state invariants, cache offloading, and extension playbooks.
-- 🚀 **[Next Phase & Remaining Work Roadmap](docs/NEXT_PHASE_ROADMAP.md)**: Technical audit of empty stubs, persistence upgrades, streaming, and phased milestones.
-- 📦 **[Modular Subsystem Reference](docs/INDEX.md#2-modular-subsystem-breakdowns-docsmodules)**:
-  - [01. Graph Orchestration](docs/modules/01_graph_orchestration.md) (LangGraph state machine & 6 nodes)
-  - [02. LLM & Structured Parsing](docs/modules/02_llm_core_parsing.md) (UnifiedLLMClient, Groq, Ollama, reasoning tag parsing)
-  - [03. Memory & RAG Pipeline](docs/modules/03_memory_rag.md) (Loaders, chunkers, embedders, persistent ChromaDB)
-  - [04. Runtime Services & Tracing](docs/modules/04_runtime_caching_tracing.md) (RuntimeCache, PromptBuilder, WorkflowTracer, SummarizationService)
-  - [05. Tool System & Filesystem](docs/modules/05_tools_filesystem.md) (ToolRegistry, ToolExecutor, 6 built-in filesystem tools)
-  - [06. Pre-built Workflows & Artifacts](docs/modules/06_workflows_artifacts.md) (SequentialWorkflow, GraphWorkflow, ArtifactWriter)
-  - [07. CLI, Configuration & Testing](docs/modules/07_apps_cli_config_tests.md) (Typer CLI, logging setup, test suites)
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[rag]"
+```
 
+The `rag` extra installs ChromaDB and Sentence Transformers. Jarvis still supports lexical search if semantic dependencies or a model are unavailable. For development and CI, install `python -m pip install -e ".[dev,rag]"`.
+
+Set `GROQ_API_KEY` in the environment or a local `.env` file to use the default Groq provider. Ollama is also supported.
+
+## Use
+
+```powershell
+jarvis
+jarvis "List the Python modules in src"
+jarvis --conversation-id <conversation-id> "Continue the deployment discussion"
+
+jarvis sessions list
+jarvis sessions show <conversation-id>
+jarvis sessions resume <conversation-id>
+jarvis sessions delete <conversation-id>
+
+jarvis index .
+jarvis ask "Where is the checkpoint database configured?" --repo-path .
+jarvis analyze .
+jarvis summarize README.md docs/AGENT_GUIDE.md
+```
+
+One-shot requests create a conversation and print its ID. The REPL keeps one conversation for the life of that process. `sessions resume` restores recent messages and the maintained summary, then checks for any interrupted execution.
 
 ## Architecture
 
-The orchestration engine uses **LangGraph** to manage a robust state machine workflow:
-
 ```mermaid
 graph TD
-    START --> planner
-    planner -- "requires_tools == True" --> tool_router
-    planner -- "requires_tools == False" --> responder
-    
-    tool_router --> tool_executor
-    tool_executor --> reflection
-    
-    reflection -- "objective_met" --> responder
-    reflection -- "needs_revision/continue" --> planner
-    reflection -- "max_iterations/error" --> error_handler
-    
+    START --> memory --> planner
+    planner -->|tool work| tool_router --> tool_executor --> reflection
+    reflection -->|continue or revise| planner
+    reflection -->|complete| responder
+    planner -->|conversation| responder
+    planner -->|invalid or failed| error_handler
     responder --> END
     error_handler --> END
 ```
 
-### Core Nodes
-- **`planner`**: Evaluates the objective and builds a step-by-step JSON Execution Plan. Handles replanning if feedback is provided.
-- **`tool_router`**: Advances the plan and routes to the executor.
-- **`tool_executor`**: Safely executes tools, catching exceptions and returning standardized output.
-- **`reflection`**: Evaluates the tool's output (or errors) against the objective to decide if the plan succeeded, needs revision, or is finished.
-- **`responder`**: Synthesizes the execution context and finalizes a human-readable response.
-- **`error_handler`**: Gracefully manages loop terminations or catastrophic failures.
+Each user turn receives a separate execution ID. The graph state contains a compact plan, an execution ledger, and references to cached artifacts. Tool outputs are stored outside the checkpoint state. SQLite conversation history and LangGraph checkpoints use different database files. A completed execution’s checkpoint is deleted after its response is stored; interrupted approvals remain resumable. Jarvis does not replay a tool when the last checkpoint leaves its side effect uncertain.
 
-## Capabilities & Tools
+Context builders select conversation summaries, recent messages, relevant retrieved messages, plan state, and the result needed by each node. Token budgets use the model tokenizer when `tiktoken` is installed and a conservative estimate otherwise. Repository indexing supports incremental updates, SQLite FTS5 keyword search, and optional Chroma semantic search. Repository and conversation corpora use separate namespaces. Answers include file and line citations and abstain when no sufficiently relevant evidence is found.
 
-Jarvis is equipped with a centralized `ToolRegistry` that can be easily extended. Built-in filesystem and system tools include:
+## Configuration
 
-* **`list_dir`**: List contents of a given directory.
-* **`read_file`**: Read a file's contents safely with UTF-8 encoding.
-* **`write_file`**: Overwrite or create files.
-* **`find_file`**: Recursively locate files using glob patterns, automatically bypassing heavy directories (e.g., `.git`, `node_modules`).
-* **`grep_search`**: Recursively search inside text files for patterns or RegEx.
-* **`run_command`**: Execute system shell commands (e.g., Python scripts, tests) with output truncation and timeouts to protect context limits.
+Settings are validated at startup and may be set as environment variables or in `.env`:
 
-## Smart JSON Parsing
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `JARVIS_WORKSPACE` | Current directory | Boundary for built-in file tools and routine commands |
+| `JARVIS_DATA_DIR` | `%LOCALAPPDATA%\Jarvis` on Windows; `$XDG_DATA_HOME/jarvis` or `~/.local/share/jarvis` elsewhere | Local conversations, checkpoints, indexes, cache, and logs |
+| `JARVIS_LLM_PROVIDER` | `groq` | `groq` or `ollama` |
+| `JARVIS_LLM_MODEL` | Provider default | Chat model name |
+| `JARVIS_LLM_FALLBACK_PROVIDER` | unset | Optional alternate provider used after transient failures |
+| `JARVIS_OLLAMA_HOST` | Ollama default | Optional Ollama server URL |
+| `JARVIS_EMBEDDING_PROVIDER` | `sentence_transformer` | `sentence_transformer`, `ollama`, or `openai_compatible` |
+| `JARVIS_EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Embedding model name |
+| `JARVIS_EMBEDDING_BASE_URL` | OpenAI embeddings URL | OpenAI-compatible embedding endpoint |
+| `JARVIS_MAX_ITERATIONS` | `10` | Maximum tool calls per turn |
+| `JARVIS_CONTEXT_BUDGET_TOKENS` | `8000` | Overall prompt-context budget |
+| `JARVIS_MODEL_CONTEXT_WINDOW_TOKENS` | `32000` | Model context window used to cap context |
+| `JARVIS_AUTO_INDEX_REPOSITORIES` | `true` | Refresh the repository index before `ask` |
 
-Reasoning models (like DeepSeek, Llama-3, Qwen) often inject `<think>` blocks before their JSON output. The `StructuredOutputParser` actively intercepts and strips these thought sequences before safely extracting the JSON blocks.
+Other limits include LLM and embedding retries/timeouts, output size, plan size, summary cadence, and command timeout. Telemetry is disabled in Chroma. Local traces and logs are redacted and rotated.
 
+## Safety and data
 
-* **Service-Oriented Orchestration**: Core business logic has been extracted into dedicated services (e.g., `RepositoryService`, `SummarizationService`), keeping workflow nodes thin and focused entirely on LangGraph orchestration.
-* **Lightweight State & Caching**: Massive objects are no longer stuffed into workflow state. `RuntimeCache` saves large payloads (like codebase scans) to disk, passing lightweight string references through the graph.
-* **Rich Metadata Extraction**: File summarization utilizes strict Pydantic parsing to extract deep metadata, capturing `exports`, `env_vars`, executable `commands`, `dependencies`, and `side_effects` natively.
-* **LLM Resilience**: All LLM calls are hardened with strict timeouts (`asyncio.wait_for`) and 3-attempt exponential backoff retry loops to prevent deadlocks and handle transient failures.
-* **Universal Execution Tracing**: `SequentialWorkflow` now compiles internally using `LangGraph`, enabling consistent execution tracing. The new `WorkflowTracer` cleanly logs execution durations and LLM performance.
-* **Centralized Prompting**: The `PromptBuilder` isolates all system prompts, keeping prompt templates clean and modular.
+- Built-in file tools resolve symlinks and stay inside the configured workspace. Credential and private-key files are excluded from ingestion and denied by the direct file reader.
+- Commands run as argv processes without a shell. Shell operators are rejected. Ordinary scoped `rg`, `git status`, and version checks are allowed; unknown or mutating commands require interactive approval. Non-interactive runs deny approval requests.
+- File writes require approval and use atomic replacement. Tool output is bounded and cached outside graph state.
+- Conversation and checkpoint databases, caches, vector indexes, logs, and traces stay under the local data directory. POSIX data directories use owner-only permissions.
+- Groq and hosted embedding providers receive prompt or embedding input when configured. Select Ollama and local embeddings when model processing should remain on the machine.
 
-## Workflows
+## Development
 
-The system now supports three foundational orchestrated workflows, all compiled under the LangGraph engine for full tracing and structured execution:
-
-### Repository Analysis
-Generates a comprehensive architectural summary of a codebase.
-```mermaid
-graph TD
-    START --> scan_repository
-    scan_repository --> summarize_repository
-    summarize_repository --> write_artifact
-    write_artifact --> END
+```powershell
+python -m pytest tests -q
+python -m ruff check src apps tests
+python -m mypy
+python -m build
 ```
 
-### Document Summary
-Ingests large texts and performs a hierarchical map-reduce summarization.
-```mermaid
-graph TD
-    START --> load_documents
-    load_documents --> chunk_documents
-    chunk_documents --> summarize_chunks
-    summarize_chunks --> synthesize_report
-    synthesize_report --> write_artifact
-    write_artifact --> END
-```
-
-### Repository QA (Retrieval)
-Answers questions directly grounded in the repository's source code.
-```mermaid
-graph TD
-    START --> retrieve
-    retrieve --> answer
-    answer --> write_artifact
-    write_artifact --> END
-```
-
-## Memory & RAG Pipeline
-
-The `memory` package provides a highly modular Retrieval-Augmented Generation (RAG) infrastructure. It is designed to be agnostic to the specific vector store or embedding model, allowing seamless swapping of technologies.
-
-```mermaid
-graph TD
-    subgraph Data Ingestion
-        A[Loaders] --> B[Chunkers]
-        B --> C[Embedders]
-        C --> D[(Vector Store)]
-    end
-
-    subgraph Query & Retrieval
-        E[User Query] --> F[Retriever]
-        F --> |Embeds Query| C
-        F --> |Searches| D
-        D --> |Returns| G[Retrieved Chunks]
-        G --> H[Context Builder]
-        H --> |Formats Context| I[LLM Prompt]
-    end
-```
-
-**Key Components:**
-* **Loaders & Chunkers**: Process raw files into manageable text segments.
-* **Embedders**: Interface for embedding models (e.g., OpenAI, Cohere).
-* **Vector Store**: Interface for vector databases (e.g., Chroma, Pinecone).
-* **Retriever**: Orchestrates the semantic search by embedding queries and querying the database.
-* **Context Builder**: Formats the raw retrieved chunks into clean, structured Markdown context strings (respecting token limits) for LLM consumption.
-
-## Running the Assistant
-
-You can invoke the assistant locally using the CLI:
-
-```bash
-# Example command
-jarvis
-```
-
-Ensure your environment variables (like API keys) are configured properly in your `.env` file before executing!
+The offline evaluation fixtures are in [`evals/offline_cases.json`](evals/offline_cases.json). Tests use mocked providers and temporary SQLite databases; live provider evaluation is opt-in. See [`docs/INDEX.md`](docs/INDEX.md) for architecture notes, [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) for contributor invariants, and [`docs/NEXT_PHASE_ROADMAP.md`](docs/NEXT_PHASE_ROADMAP.md) for scope and deferred work.

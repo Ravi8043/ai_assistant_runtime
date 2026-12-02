@@ -14,7 +14,10 @@ class FindFileTool(BaseTool):
         if not pattern:
             return {"success": False, "error": "Missing 'pattern' in tool_input"}
 
-        start_path = Path(path_str).expanduser()
+        try:
+            start_path = self.resolve_path(path_str)
+        except PermissionError as exc:
+            return {"success": False, "error": str(exc)}
         if not start_path.exists() or not start_path.is_dir():
             return {"success": False, "error": f"Path is not a valid directory: {path_str}"}
         
@@ -30,7 +33,11 @@ class FindFileTool(BaseTool):
             
             for file_name in files:
                 if fnmatch.fnmatch(file_name, pattern):
-                    matches.append(os.path.join(root, file_name))
+                    found_path = Path(root) / file_name
+                    try:
+                        matches.append(str(self.resolve_path(found_path)))
+                    except PermissionError:
+                        continue
                     if len(matches) >= 100:
                         break
                         

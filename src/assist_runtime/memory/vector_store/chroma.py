@@ -1,164 +1,138 @@
+from __future__ import annotations
+
+import json
 import logging
-import os
-from typing import List
+from pathlib import Path
+from typing import Any
 
 import chromadb
 from chromadb.config import Settings
 
-from assist_runtime.memory.vector_store.base import BaseVectorStore
+from assist_runtime.memory.exceptions import MemoryLoadError
 from assist_runtime.memory.schemas.chunk import DocumentChunk
 from assist_runtime.memory.schemas.retrieved_chunk import RetrievedChunk
-from assist_runtime.memory.exceptions import MemoryLoadError
+from assist_runtime.memory.vector_store.base import BaseVectorStore
+from assist_runtime.config.settings import ensure_private_directory
 
 logger = logging.getLogger(__name__)
 
 
+def _chroma_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Chroma metadata values must be scalar; encode structured fields safely."""
+    normalized: dict[str, Any] = {}
+    for key, value in (metadata or {}).items():
+        if value is None:
+            continue
+        if isinstance(value, (str, int, float, bool)):
+            normalized[str(key)] = value
+        else:
+            normalized[str(key)] = json.dumps(value, ensure_ascii=False, default=str)
+    return normalized
+
+
 class ChromaVectorStore(BaseVectorStore):
-    """
-    Production-grade, persistent ChromaDB vector store implementation.
-    Handles data ingestion protection and safe similarity queries.
-    """
+    """Persistent local vector store with deterministic upsert and filtering."""
 
     def __init__(
         self,
         collection_name: str = "assist_memory",
-        persist_directory: str = "./chroma_db",
+        persist_directory: str | Path | None = None,
+        *,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
-        """
-        Initializes persistent local infrastructure for vector indexing.
-        """
-        logger.info(f"Initializing persistent Chroma Vector Store: collection='{collection_name}'")
-        
+        if persist_directory is None:
+            from assist_runtime.config.settings import RuntimeSettings
+
+            persist_directory = RuntimeSettings.from_environment().index_dir / "chroma"
         self.collection_name = collection_name
-        self.persist_directory = persist_directory
-        
+        self.persist_directory = str(Path(persist_directory).expanduser().resolve())
+        ensure_private_directory(self.persist_directory)
         try:
-            # Secure directories natively prior to initializing the persistent engine
-            os.makedirs(self.persist_directory, exist_ok=True)
-            
             self.client = chromadb.PersistentClient(
                 path=self.persist_directory,
-                settings=Settings(
-                    anonymized_telemetry=False,
-                ),
+                settings=Settings(anonymized_telemetry=False),
             )
-
             self.collection = self.client.get_or_create_collection(
-                name=self.collection_name,
-                metadata={
-                    "description": "Production RAG runtime collection",
-                    "engine": "chromadb"
-                }
+                name=collection_name,
+                metadata={"hnsw:space": "cosine", **(metadata or {})},
             )
-            
-            logger.info(f"Chroma connection secured. Active records in collection: {self.collection.count()}")
+        except Exception as exc:
+            raise MemoryLoadError(f"Could not initialize Chroma collection '{collection_name}'") from exc
 
-        except Exception as e:
-            logger.error(f"Critical operational crash during Chroma database initialization framework.", exc_info=True)
-            raise MemoryLoadError("Failed to safely prepare persistent vector storage systems.") from e
+    def add(self, chunks: list[DocumentChunk], embeddings: list[list[float]]) -> None:
+        self.upsert(chunks, embeddings)
 
-    def add(
-        self,
-        chunks: List[DocumentChunk],
-        embeddings: List[List[float]],
-    ) -> None:
-        """
-        Stores structured chunks and their vectorized matrices inside the collection context.
-
-        Args:
-            chunks (List[DocumentChunk]): Flat collection of internal data structures.
-            embeddings (List[List[float]]): Corresponding multi-dimensional matrix values.
-        """
-        if not chunks:
-            logger.warning("Empty records collection payload passed for database indexing assignment. Execution skipped.")
-            return
-
+    def upsert(self, chunks: list[DocumentChunk], embeddings: list[list[float]]) -> None:
         if len(chunks) != len(embeddings):
-            error_msg = f"Data shape mismatch error: Record balance variation detected ({len(chunks)} chunks vs {len(embeddings)} embeddings)."
-            logger.error(error_msg)
-            raise MemoryLoadError(error_msg)
-
-        logger.info(f"Committing {len(chunks)} elements into vector collection context: '{self.collection_name}'")
-
+            raise MemoryLoadError(f"Chunk/embedding count mismatch: {len(chunks)} != {len(embeddings)}")
+        if not chunks:
+            return
+        ids = [chunk.id for chunk in chunks]
+        if len(ids) != len(set(ids)):
+            raise MemoryLoadError("Duplicate chunk IDs in one vector upsert")
+        dimensions = {len(vector) for vector in embeddings}
+        if len(dimensions) != 1 or 0 in dimensions:
+            raise MemoryLoadError("Embeddings must have one consistent, non-empty dimension")
         try:
-            # Unpack attributes sequentially into flat primitives for the low-level database boundary
-            ids: List[str] = [chunk.id for chunk in chunks]
-            documents: List[str] = [chunk.text for chunk in chunks]
-            metadatas: List[dict] = [chunk.metadata if chunk.metadata is not None else {} for chunk in chunks]
-
-            self.collection.add(
+            self.collection.upsert(
                 ids=ids,
-                documents=documents,
+                documents=[chunk.text for chunk in chunks],
                 embeddings=embeddings,
-                metadatas=metadatas,
+                metadatas=[_chroma_metadata(chunk.metadata) for chunk in chunks],
             )
-            logger.info(f"Ingestion successful. Updated database density total: {self.collection.count()}")
+        except Exception as exc:
+            logger.exception("Chroma upsert failed for %d chunks", len(chunks))
+            raise MemoryLoadError("Vector upsert failed") from exc
 
-        except Exception as e:
-            logger.error(f"Failed to append data sequence execution cleanly into database collection context.", exc_info=True)
-            raise MemoryLoadError("Ingestion matrix execution crash occurred inside the local storage core.") from e
+    def delete(self, ids: list[str]) -> None:
+        if not ids:
+            return
+        try:
+            self.collection.delete(ids=ids)
+        except Exception as exc:
+            raise MemoryLoadError("Vector deletion failed") from exc
+
+    def delete_where(self, where: dict[str, Any]) -> None:
+        try:
+            self.collection.delete(where=where)
+        except Exception as exc:
+            raise MemoryLoadError("Filtered vector deletion failed") from exc
 
     def search(
         self,
-        query_embedding: List[float],
+        query_embedding: list[float],
         top_k: int = 5,
-    ) -> List[RetrievedChunk]:
-        """
-        Executes semantic similarity search query routines targeting local embeddings data.
-
-        Args:
-            query_embedding (List[float]): Transformed mathematical expression vector of the query statement.
-            top_k (int): Limit calculation total.
-
-        Returns:
-            List[RetrievedChunk]: Structured retrieval information collection.
-        """
-        logger.info(f"Executing semantic search matching process; parameter limit boundary top_k={top_k}")
-
+        where: dict[str, Any] | None = None,
+    ) -> list[RetrievedChunk]:
+        if top_k < 1:
+            raise ValueError("top_k must be at least 1")
+        if not query_embedding:
+            raise ValueError("query embedding cannot be empty")
         try:
-            results = self.collection.query(
+            result = self.collection.query(
                 query_embeddings=[query_embedding],
                 n_results=top_k,
-                include=["documents", "metadatas", "distances"]
+                where=where,
+                include=["documents", "metadatas", "distances"],
             )
+            ids = (result.get("ids") or [[]])[0]
+            documents = (result.get("documents") or [[]])[0]
+            metadatas = (result.get("metadatas") or [[]])[0]
+            distances = (result.get("distances") or [[]])[0]
+            found: list[RetrievedChunk] = []
+            for index, text in enumerate(documents):
+                distance = float(distances[index]) if index < len(distances) else 1.0
+                metadata = metadatas[index] if index < len(metadatas) and metadatas[index] else {}
+                found.append(RetrievedChunk(
+                    id=str(ids[index]) if index < len(ids) else "",
+                    text=str(text),
+                    score=max(0.0, min(1.0, 1.0 - distance)),
+                    metadata=metadata,
+                ))
+            return found
+        except Exception as exc:
+            logger.exception("Chroma search failed")
+            raise MemoryLoadError("Vector search failed") from exc
 
-            # Defensive null-coalescing strategy down to extraction grids
-            # Chroma nested arrays can evaluate to None types if nothing matches
-            documents_list = results.get("documents") or [[]]
-            metadatas_list = results.get("metadatas") or [[]]
-            distances_list = results.get("distances") or [[]]
-
-            # Intercept empty search outcomes safely
-            if not documents_list or not documents_list[0]:
-                logger.info("Vector space query complete. Search sequence matching yielded zero connections.")
-                return []
-
-            # Extract the raw internal index matrices accurately 
-            documents = documents_list[0]
-            metadatas = metadatas_list[0]
-            distances = distances_list[0]
-
-            retrieved_chunks: List[RetrievedChunk] = []
-
-            for i in range(len(documents)):
-                distance_val = distances[i] if i < len(distances) else 1.0
-                
-                # Production scoring formula variation: Map distance directly to confidence scores
-                # Assuming L2 distance metrics; Adjust matching formulas if your database context shifts to Cosine Space
-                similarity_score = float(1.0 / (1.0 + distance_val))
-
-                retrieved_chunks.append(
-                    RetrievedChunk(
-                        text=str(documents[i]),
-                        score=similarity_score,
-                        metadata=metadatas[i] if (i < len(metadatas) and metadatas[i] is not None) else {},
-                    )
-                )
-
-            logger.info(f"Search successfully resolved. Returned {len(retrieved_chunks)} valid reference matches.")
-            return retrieved_chunks
-
-        except Exception as e:
-            logger.error("System failure encountered during query operations inside storage layer.", exc_info=True)
-            # In production, returning an empty list during reading failures prevents the entire user agent UI from locking down completely
-            return []
+    def count(self) -> int:
+        return int(self.collection.count())

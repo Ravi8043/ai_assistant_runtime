@@ -17,9 +17,11 @@ Usage::
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 from assist_runtime.graph.builder import build_graph
+from assist_runtime.config.settings import RuntimeSettings
 from assist_runtime.llm.client import UnifiedLLMClient
 from assist_runtime.llm.parsing.structured import StructuredOutputParser
 from assist_runtime.tools.bootstrap import load_tools
@@ -28,7 +30,8 @@ from assist_runtime.tools.executor import ToolExecutor
 logger = logging.getLogger(__name__)
 
 # Module-level cache for the compiled graph singleton
-_compiled_graph_cache: Any | None = None
+_compiled_graph_cache: dict[tuple[Any, ...], Any] = {}
+_cache_lock = threading.RLock()
 
 
 def get_compiled_graph(
@@ -54,20 +57,28 @@ def get_compiled_graph(
     CompiledGraph
         A compiled ``StateGraph`` ready for ``.invoke()`` / ``.ainvoke()``.
     """
-    global _compiled_graph_cache
-
-    if _compiled_graph_cache is not None and not force_rebuild:
-        logger.debug("Returning cached compiled graph")
-        return _compiled_graph_cache
+    settings = RuntimeSettings.from_environment()
+    cache_key = (
+        max_iterations,
+        str(settings.workspace),
+        settings.llm_provider,
+        settings.llm_model,
+        settings.fallback_provider,
+        settings.ollama_host,
+    )
+    with _cache_lock:
+        if cache_key in _compiled_graph_cache and not force_rebuild:
+            logger.debug("Returning cached compiled graph")
+            return _compiled_graph_cache[cache_key]
 
     logger.info("Building agent orchestration graph...")
 
     # ---- 1. LLM Client ----
-    llm_client = UnifiedLLMClient()
+    llm_client = UnifiedLLMClient(settings=settings)
 
     # ---- 2. Tool Infrastructure ----
     tool_registry = load_tools()
-    tool_executor = ToolExecutor(registry=tool_registry)
+    tool_executor = ToolExecutor(registry=tool_registry, workspace=settings.workspace)
 
     # ---- 3. Structured Output Parser ----
     parser = StructuredOutputParser()
@@ -81,7 +92,8 @@ def get_compiled_graph(
         max_iterations=max_iterations,
     )
 
-    _compiled_graph_cache = compiled
+    with _cache_lock:
+        _compiled_graph_cache[cache_key] = compiled
 
     logger.info(
         "Agent orchestration graph ready (tools: %s)",

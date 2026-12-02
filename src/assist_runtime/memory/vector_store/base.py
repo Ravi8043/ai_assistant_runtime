@@ -33,11 +33,24 @@ class BaseVectorStore(ABC):
         """
         ...
 
+    def upsert(
+        self,
+        chunks: List[DocumentChunk],
+        embeddings: List[List[float]],
+    ) -> None:
+        """Insert or replace stable chunk IDs; default to add for old adapters."""
+        self.add(chunks, embeddings)
+
+    def delete(self, ids: List[str]) -> None:
+        """Delete stable chunk IDs; backends should implement this operation."""
+        raise NotImplementedError
+
     @abstractmethod
     def search(
         self,
         query_embedding: List[float],
         top_k: int = 5,
+        where: dict | None = None,
     ) -> List[RetrievedChunk]:
         """
         Perform semantic similarity search.

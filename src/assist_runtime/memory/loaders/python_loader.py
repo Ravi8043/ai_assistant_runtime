@@ -1,34 +1,32 @@
-from typing import List
-import logging
+from __future__ import annotations
 
-from langchain_community.document_loaders import PythonLoader
-from assist_runtime.memory.loaders.base import BaseLoader
-from assist_runtime.memory.schemas.document import RawDocument
-from assist_runtime.memory.loaders.validators import validate_file_path
+import ast
+from pathlib import Path
+
 from assist_runtime.memory.exceptions import MemoryLoadError
+from assist_runtime.memory.loaders.base import BaseLoader
+from assist_runtime.memory.loaders.text_loader import TextLoader
+from assist_runtime.memory.schemas.document import RawDocument
 
-logger = logging.getLogger(__name__)
 
 class PythonLoader(BaseLoader):
+    """Loads Python source as text and extracts safe AST symbol metadata."""
 
     def load(self, file_path: str) -> list[RawDocument]:
-        """
-        Loads a python file.
-        """
-
-        validate_file_path(file_path)
-
+        document = TextLoader().load(file_path)[0]
+        definitions: list[dict[str, object]] = []
         try:
-            logger.info(f"Loading python file: {file_path}")
-            
-            loader = PythonLoader(file_path)
-            docs = loader.load()
-
-            return [RawDocument(
-                content=doc.page_content,
-                metadata=doc.metadata,
-            ) for doc in docs]
-            
-        except Exception as e:
-            logger.error(f"Execution failed while parsing python file: {file_path}", exc_info=True)
-            raise MemoryLoadError(f"Failed to process python file: {file_path}") from e
+            tree = ast.parse(document.content)
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    definitions.append({
+                        "name": node.name,
+                        "kind": "class" if isinstance(node, ast.ClassDef) else "function",
+                        "line_start": node.lineno,
+                        "line_end": getattr(node, "end_lineno", node.lineno),
+                    })
+        except SyntaxError:
+            # Incomplete and generated source is still useful for lexical RAG.
+            pass
+        document.metadata.update({"language": "python", "symbols": definitions})
+        return [document]

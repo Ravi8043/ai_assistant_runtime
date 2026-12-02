@@ -16,6 +16,8 @@ import sys
 import os
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 # Fix Windows console encoding
 if sys.platform == "win32":
@@ -66,7 +68,7 @@ def _make_initial_state(input_text: str) -> dict:
     }
 
 
-async def test_conversational_flow():
+async def _conversational_flow():
     """
     TEST 1: Conversational input (no tools needed).
     Flow: START → planner → responder → END
@@ -104,6 +106,8 @@ async def test_conversational_flow():
     assert result["is_complete"] is True, f"Expected is_complete=True, got {result['is_complete']}"
     assert result["final_response"] is not None, "Expected final_response to be set"
     assert result["error"] is None, f"Unexpected error: {result['error']}"
+    assert result["current_iteration"] == 0
+    assert result["current_step_index"] == 0
 
     print(f"  ✓ is_complete = {result['is_complete']}")
     print(f"  ✓ final_response = {result['final_response'][:80]}...")
@@ -112,7 +116,7 @@ async def test_conversational_flow():
     print("  PASSED ✓")
 
 
-async def test_tool_execution_flow():
+async def _tool_execution_flow():
     """
     TEST 2: Tool execution flow (list_dir).
     Flow: START → planner → tool_router → tool_executor → reflection → responder → END
@@ -173,6 +177,8 @@ async def test_tool_execution_flow():
     assert result["error"] is None, f"Unexpected error: {result['error']}"
     assert result["tool_output"] is not None, "Expected tool_output to contain directory listing"
     assert result["selected_tool"] == "list_dir", f"Expected selected_tool=list_dir, got {result['selected_tool']}"
+    assert result["current_iteration"] == 1
+    assert result["current_step_index"] == 0
 
     print(f"  ✓ is_complete = {result['is_complete']}")
     print(f"  ✓ selected_tool = {result['selected_tool']}")
@@ -183,7 +189,7 @@ async def test_tool_execution_flow():
     print("  PASSED ✓")
 
 
-async def test_max_iterations_guard():
+async def _max_iterations_guard():
     """
     TEST 3: Max iterations guard triggers error_handler.
     Flow: planner → tool_router → tool_executor → reflection (loops until max)
@@ -251,7 +257,72 @@ async def test_max_iterations_guard():
     print(f"  ✓ is_complete = {result['is_complete']}")
     print(f"  ✓ final_response contains error: {('error' in result['final_response'].lower())}")
     print(f"  ✓ current_iteration = {result['current_iteration']}")
+    assert result["current_iteration"] == 2
+    assert result["current_step_index"] == 1
     print("  PASSED ✓")
+
+
+async def _failed_tool_is_replanned():
+    mock_llm = _make_mock_llm()
+    registry = load_tools()
+    executor = ToolExecutor(registry=registry)
+    mock_llm.generate = AsyncMock(side_effect=[
+        json.dumps({
+            "requires_tools": True,
+            "objective": "Find repository configuration",
+            "steps": [{"step_id": 0, "task": "Read a missing file", "tool_suggested": "read_file",
+                       "tool_input": {"path": "missing-config.toml"}}],
+        }),
+        json.dumps({"is_objective_met": True, "step_succeeded": True,
+                    "should_revise_plan": False, "reasoning": "The file should be there."}),
+        json.dumps({"action": "revise", "objective": "List repository files", "steps": [
+            {"step_id": 0, "task": "List the workspace", "tool_suggested": "list_dir",
+             "tool_input": {"path": "."}}
+        ]}),
+        json.dumps({"is_objective_met": True, "step_succeeded": True,
+                    "should_revise_plan": False, "reasoning": "The directory listing is available."}),
+        "I found the repository files.",
+    ])
+    graph = build_graph(mock_llm, executor, registry)
+    state = _make_initial_state("Find repository configuration")
+    state["execution_ledger"] = []
+    result = await graph.ainvoke(state, config={"configurable": {"thread_id": "failure-recovery"}})
+    assert result["is_complete"] is True
+    assert result["current_iteration"] == 2
+    assert [entry["status"] for entry in result["execution_ledger"]] == ["failed", "completed"]
+    assert result["final_response"] == "I found the repository files."
+
+
+async def _sensitive_tool_pauses_until_approved():
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        workspace = Path(directory)
+        mock_llm = _make_mock_llm()
+        registry = load_tools()
+        executor = ToolExecutor(registry=registry, workspace=workspace)
+        mock_llm.generate = AsyncMock(side_effect=[
+            json.dumps({
+                "requires_tools": True,
+                "objective": "Write a note",
+                "steps": [{"step_id": 0, "task": "Write the note", "tool_suggested": "write_file",
+                           "tool_input": {"file_path": "note.txt", "content": "approved"}}],
+            }),
+            json.dumps({"is_objective_met": True, "step_succeeded": True,
+                        "should_revise_plan": False, "reasoning": "The note is written."}),
+            "The note was written.",
+        ])
+        graph = build_graph(mock_llm, executor, registry, checkpointer=InMemorySaver())
+        config = {"configurable": {"thread_id": "approval-pause"}}
+        state = _make_initial_state("Write a note")
+        state["execution_ledger"] = []
+        paused = await graph.ainvoke(state, config=config)
+        assert paused.get("__interrupt__")
+        assert not (workspace / "note.txt").exists()
+        resumed = await graph.ainvoke(Command(resume=True), config=config)
+        assert resumed["is_complete"] is True
+        assert (workspace / "note.txt").read_text(encoding="utf-8") == "approved"
 
 
 async def main():
@@ -264,9 +335,11 @@ async def main():
     failed = 0
 
     for test_fn in [
-        test_conversational_flow,
-        test_tool_execution_flow,
-        test_max_iterations_guard,
+        _conversational_flow,
+        _tool_execution_flow,
+        _max_iterations_guard,
+        _failed_tool_is_replanned,
+        _sensitive_tool_pauses_until_approved,
     ]:
         try:
             await test_fn()
@@ -287,3 +360,23 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+
+def test_conversational_flow():
+    asyncio.run(_conversational_flow())
+
+
+def test_tool_execution_flow():
+    asyncio.run(_tool_execution_flow())
+
+
+def test_max_iterations_guard():
+    asyncio.run(_max_iterations_guard())
+
+
+def test_failed_tool_is_replanned():
+    asyncio.run(_failed_tool_is_replanned())
+
+
+def test_sensitive_tool_pauses_until_approved():
+    asyncio.run(_sensitive_tool_pauses_until_approved())

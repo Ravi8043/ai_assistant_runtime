@@ -45,7 +45,9 @@ def create_error_handler_node() -> Any: #returns a Callable[[GraphState], dict]
         return {
             "final_response": user_message,
             "is_complete": True,
-            "error": None,  # Clear so downstream consumers don't re-trigger
+            # Preserve the machine-readable error in the execution checkpoint
+            # for diagnostics and recovery inspection.
+            "error": raw_error,
             "messages": [
                 AIMessage(content=user_message)
             ],

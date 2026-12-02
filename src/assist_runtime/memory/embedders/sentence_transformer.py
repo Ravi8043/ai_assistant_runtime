@@ -15,6 +15,7 @@ class SentenceTransformerEmbedder(BaseEmbedder):
         model_name: str = "all-MiniLM-L6-v2",
         **kwargs
     ) -> None:
+        self.model_name = model_name
         logger.info(
             f"Loading SentenceTransformer model: {model_name}"
         )
@@ -31,24 +32,27 @@ class SentenceTransformerEmbedder(BaseEmbedder):
     ) -> List[float]:
 
         try:
-            logger.info(
-                f"Embedding text: {text[:100]}..."
-            )
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("Embedding input must be non-empty text")
 
             embedding = self.model.encode(text)
 
             return embedding.tolist()
 
         except Exception as e:
-            logger.error(f"Failed to embed text: {text[:100]}...", exc_info=True)
-            raise MemoryLoadError(f"Failed to embed text: {text[:100]}...") from e
+            logger.error("Failed to embed text", exc_info=True)
+            raise MemoryLoadError("Failed to embed text") from e
 
     def embed_many(
         self,
         texts: List[str],
     ) -> List[List[float]]:
 
+        if not texts:
+            return []
         try:
+            if any(not isinstance(text, str) or not text.strip() for text in texts):
+                raise ValueError("Embedding inputs must be non-empty strings")
             logger.info(
                 f"Embedding {len(texts)} texts..."
             )

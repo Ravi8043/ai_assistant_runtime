@@ -201,7 +201,7 @@ class SummarizationService:
         cls,
         scan_ref_id: str,
         llm_client: Any,
-        workflow_id: str,
+        workflow_id: str = "unknown",
     ) -> RepositorySummary:
         """
         Hierarchical repository summarization.
@@ -263,6 +263,22 @@ class SummarizationService:
             architecture_summary=architecture_summary,
         )
 
+    @staticmethod
+    def render_repository_summary(summary: RepositorySummary) -> str:
+        """Render the structured summary as a readable, source-derived report."""
+        lines = ["# Repository Architecture Summary", "", summary.architecture_summary, "", "## Modules", ""]
+        for module in summary.modules:
+            lines.extend([f"### {module.module_name}", module.mandate, ""])
+            if module.important_files:
+                lines.append("Key files:")
+                lines.extend(f"- `{path}`" for path in module.important_files)
+                lines.append("")
+            if module.commands:
+                lines.append("Commands:")
+                lines.extend(f"- `{command.command}` — {command.description}" for command in module.commands)
+                lines.append("")
+        return "\n".join(lines)
+
     # ============================================================
     # FILE FILTERING + IMPORTANCE RANKING
     # ============================================================
@@ -280,6 +296,11 @@ class SummarizationService:
         for file_meta in file_list:
             path = file_meta.get("path", "")
             path_obj = Path(path)
+
+            if path_obj.name.lower() in {".env", ".envrc", ".npmrc", ".pypirc", "credentials", "credentials.json", "id_rsa", "id_ed25519"}:
+                continue
+            if path_obj.name.lower().startswith(".env.") or path_obj.suffix.lower() in {".pem", ".key", ".p12", ".pfx"}:
+                continue
 
             if any(part in cls.SKIP_DIRECTORIES for part in path_obj.parts):
                 continue
@@ -413,7 +434,7 @@ class SummarizationService:
                     importance_score=file_meta.get("importance_score", 0.0),
                 )
 
-                RuntimeCache.save_json(cache_key, summary.model_dump())
+                RuntimeCache.put_json(cache_key, summary.model_dump())
 
                 return summary
 
@@ -763,6 +784,10 @@ class SummarizationService:
         Truncates content at MAX_FILE_CHARS with an explicit marker so
         the LLM knows the file was cut rather than inferring incomplete code.
         """
+        return await asyncio.to_thread(cls._read_file_safe_sync, file_path)
+
+    @classmethod
+    def _read_file_safe_sync(cls, file_path: str) -> str | None:
         path = Path(file_path)
 
         if not path.exists():
@@ -824,6 +849,6 @@ class SummarizationService:
 
         Format: file_summary_{sanitized_path}_{sha256[:16]}
         """
-        digest = hashlib.sha256(content.encode()).hexdigest()[:16]
-        safe_path = re.sub(r"[/\\]", "_", path)
-        return f"file_summary_{safe_path}_{digest}"
+        path_digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:16]
+        content_digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:24]
+        return f"file_summary_{path_digest}_{content_digest}"

@@ -21,7 +21,7 @@ class ListDirTool(BaseTool):
                 "."
             )
 
-            path = Path(path_str).expanduser()
+            path = self.resolve_path(path_str)
 
             if not path.exists():
 
@@ -39,7 +39,9 @@ class ListDirTool(BaseTool):
 
             items = []
 
-            for item in path.iterdir():
+            for item in sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+                if len(items) >= 500:
+                    break
 
                 items.append({
                     "name": item.name,
@@ -53,7 +55,8 @@ class ListDirTool(BaseTool):
             return {
                 "success": True,
                 "path": str(path.resolve()),
-                "content": items
+                "content": items,
+                "truncated": len(items) >= 500,
             }
 
         except Exception as error:

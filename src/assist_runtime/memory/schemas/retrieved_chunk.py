@@ -24,3 +24,4 @@ class RetrievedChunk(BaseModel):
         default_factory=dict,
         description="Associated metadata",
     )
+    id: str = ""

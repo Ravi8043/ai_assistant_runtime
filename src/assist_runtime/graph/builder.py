@@ -31,11 +31,14 @@ from assist_runtime.graph.nodes.tool_executor import create_tool_executor_node
 from assist_runtime.graph.nodes.reflection import create_reflection_node
 from assist_runtime.graph.nodes.responder import create_responder_node
 from assist_runtime.graph.nodes.error_node import create_error_handler_node
+from assist_runtime.graph.nodes.memory import create_memory_node
 
 # Edge conditions
 from assist_runtime.graph.edges.conditions import (
     route_after_planner,
     route_after_reflection,
+    route_after_tool_router,
+    route_after_tool_execution,
 )
 
 # Dependencies
@@ -53,6 +56,7 @@ def build_graph(
     tool_registry: ToolRegistry,
     parser: StructuredOutputParser | None = None,
     max_iterations: int = 10,
+    checkpointer: Any | None = None,
 ) -> Any:
     """
     Construct and compile the full agent orchestration graph.
@@ -109,6 +113,7 @@ def build_graph(
     )
 
     error_handler_fn = create_error_handler_node()
+    memory_fn = create_memory_node()
 
     # =================================================================
     # 2. BUILD THE STATE GRAPH
@@ -117,6 +122,7 @@ def build_graph(
     graph = StateGraph(GraphState)
 
     # ---- Add nodes ----
+    graph.add_node("memory", memory_fn)
     graph.add_node("planner", planner_fn)
     graph.add_node("tool_router", tool_router_fn)
     graph.add_node("tool_executor", tool_executor_fn)
@@ -126,8 +132,9 @@ def build_graph(
 
     # ---- Add edges ----
 
-    # START → planner
-    graph.add_edge(START, "planner")
+    # START → memory → planner
+    graph.add_edge(START, "memory")
+    graph.add_edge("memory", "planner")
 
     # planner → conditional → {tool_router, responder, error_handler}
     graph.add_conditional_edges(
@@ -140,11 +147,18 @@ def build_graph(
         },
     )
 
-    # tool_router → tool_executor (always)
-    graph.add_edge("tool_router", "tool_executor")
+    # tool_router validates tool availability and policy before execution.
+    graph.add_conditional_edges(
+        "tool_router",
+        route_after_tool_router,
+        {"tool_executor": "tool_executor", "error_handler": "error_handler"},
+    )
 
-    # tool_executor → reflection (always)
-    graph.add_edge("tool_executor", "reflection")
+    graph.add_conditional_edges(
+        "tool_executor",
+        route_after_tool_execution,
+        {"reflection": "reflection", "error_handler": "error_handler"},
+    )
 
     # reflection → conditional → {planner, responder, error_handler}
     graph.add_conditional_edges(
@@ -167,12 +181,11 @@ def build_graph(
     # 3. COMPILE AND RETURN
     # =================================================================
 
-    checkpointer = InMemorySaver()
-    compiled = graph.compile(checkpointer=checkpointer)
+    compiled = graph.compile(checkpointer=checkpointer or InMemorySaver())
 
     logger.info(
         "Agent orchestration graph compiled successfully "
-        "(6 nodes, max_iterations=%d)",
+        "(7 nodes, max_iterations=%d)",
         max_iterations,
     )
 

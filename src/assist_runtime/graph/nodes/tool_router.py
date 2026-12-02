@@ -15,6 +15,7 @@ This node ONLY:
 from __future__ import annotations
 
 import logging
+from pydantic import ValidationError
 from typing import Any
 
 from langchain_core.messages import AIMessage
@@ -54,7 +55,7 @@ def create_tool_router_node(
                     ]
                 }
 
-            if step_index >= len(plan.steps):
+            if not 0 <= step_index < len(plan.steps):
 
                 return {
                     "error": (
@@ -72,7 +73,23 @@ def create_tool_router_node(
                     ]
                 }
 
+            current_iteration = state.get("current_iteration", 0)
+            max_iterations = state.get("max_iterations", 10)
+            if current_iteration >= max_iterations:
+                return {
+                    "error": f"Maximum iteration limit reached ({current_iteration}/{max_iterations}).",
+                    "next_node": "error_handler",
+                    "messages": [AIMessage(content="[TOOL_ROUTER] Tool iteration limit reached.")],
+                }
+
             current_step = plan.steps[step_index]
+
+            if current_step.status != "pending":
+                return {
+                    "error": f"Step {step_index} is not pending (status={current_step.status}).",
+                    "next_node": "error_handler",
+                    "messages": [AIMessage(content=f"[TOOL_ROUTER ERROR] Step {step_index} cannot be executed twice.")],
+                }
 
             tool_name = current_step.tool_suggested
 
@@ -118,12 +135,20 @@ def create_tool_router_node(
                     ]
                 }
 
-            current_step.status = "running"
+            input_model = getattr(tool, "input_model", None)
+            if input_model is not None:
+                validated = input_model.model_validate(tool_input)
+                tool_input = validated.model_dump(exclude_none=True)
+
+            # Avoid mutating the input checkpoint object before returning an
+            # explicit state update.
+            updated_plan = plan.model_copy(deep=True)
+            updated_plan.steps[step_index].status = "running"
 
             logger.info(
-                "Routing tool '%s' with input: %s",
+                "Routing tool '%s' with input keys: %s",
                 tool_name,
-                tool_input
+                sorted(tool_input.keys()) if isinstance(tool_input, dict) else [],
             )
 
             return {
@@ -132,7 +157,11 @@ def create_tool_router_node(
 
                 "tool_input": tool_input,
 
+                "current_plan": updated_plan,
+
                 "next_node": "tool_executor",
+
+                "error": None,
 
                 "messages": [
                     AIMessage(
@@ -143,6 +172,19 @@ def create_tool_router_node(
                         )
                     )
                 ]
+            }
+
+        except (ValidationError, ValueError, TypeError) as exc:
+            if isinstance(exc, ValidationError):
+                details = exc.errors(include_input=False, include_url=False)
+            else:
+                details = [{"message": str(exc)}]
+            safe_details = str(details)[:1000]
+            logger.warning("Tool input validation failed")
+            return {
+                "error": f"Tool input validation failed: {safe_details}",
+                "next_node": "error_handler",
+                "messages": [AIMessage(content=f"[TOOL_ROUTER ERROR] Invalid tool input: {safe_details}")],
             }
 
         except Exception as exc:

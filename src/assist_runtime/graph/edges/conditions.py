@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 # Type aliases for the possible routing targets
 PlannerRoute = Literal["tool_router", "responder", "error_handler"]
 ReflectionRoute = Literal["planner", "responder", "error_handler"]
+ToolRouterRoute = Literal["tool_executor", "error_handler"]
+ToolExecutionRoute = Literal["reflection", "error_handler"]
 
 
 def route_after_planner(state: GraphState) -> PlannerRoute:
@@ -68,3 +70,16 @@ def route_after_reflection(state: GraphState) -> ReflectionRoute:
         next_node,
     )
     return "error_handler"
+
+
+def route_after_tool_router(state: GraphState) -> ToolRouterRoute:
+    """Do not execute a tool after validation or policy checks fail."""
+    if state.get("error") or state.get("next_node") == "error_handler":
+        return "error_handler"
+    return "tool_executor"
+
+
+def route_after_tool_execution(state: GraphState) -> ToolExecutionRoute:
+    if state.get("next_node") == "error_handler":
+        return "error_handler"
+    return "reflection"

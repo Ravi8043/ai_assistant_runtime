@@ -1,23 +1,36 @@
 [project]
 name = "jarvis-runtime"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first AI assistant runtime"
 readme = "README.md"
 requires-python = ">=3.11"
 
 dependencies = [
-    "fastapi",
-    "uvicorn",
-    "typer",
-    "rich",
-    "pydantic",
-    "python-dotenv",
+    "typer>=0.12,<1",
+    "rich>=13",
+    "pydantic>=2.7",
+    "python-dotenv>=1",
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+    "langchain-ollama>=0.2",
+    "langgraph-checkpoint-sqlite>=2.0",
+    "aiosqlite>=0.20",
+    "langchain-groq>=0.2",
+    "ollama>=0.4",
+    "httpx>=0.27",
+]
 
-    "langgraph",
-    "langchain",
-    "langchain-core",
-
-    "ollama",
+[project.optional-dependencies]
+rag = [
+    "chromadb>=0.5",
+    "sentence-transformers>=3",
+]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "build>=1.2",
+    "chromadb>=0.5",
 ]
 
 [project.scripts]
@@ -27,15 +40,42 @@ jarvis = "apps.cli.main:app"
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = [
-    "assist_runtime",
-    "assist_runtime.services",
-    "apps",
-    "apps.cli",
-    "apps.cli.commands"
-]
-
 [tool.setuptools.package-dir]
 "assist_runtime" = "src/assist_runtime"
 "apps" = "apps"
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["assist_runtime*", "apps*"]
+namespaces = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F63", "F7", "F82"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+mypy_path = "src"
+follow_imports = "silent"
+explicit_package_bases = true
+files = [
+    "src/assist_runtime/config/settings.py",
+    "src/assist_runtime/services/conversation_store.py",
+    "src/assist_runtime/runtime/context.py",
+    "src/assist_runtime/memory/retrieval/keyword_index.py",
+    "src/assist_runtime/memory/retrieval/retriever.py",
+    "src/assist_runtime/memory/retrieval/indexing.py",
+    "src/assist_runtime/tools/filesystem/security.py",
+]

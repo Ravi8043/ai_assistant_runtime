@@ -1,5 +1,7 @@
 from typing import Any
 import time
+import asyncio
+from assist_runtime.config.settings import RuntimeSettings
 from assist_runtime.memory.retrieval.context_builder import WorkflowContextBuilder
 from assist_runtime.workflows.artifacts import ArtifactWriter
 from assist_runtime.runtime.prompt_builder import PromptBuilder
@@ -13,13 +15,15 @@ async def retrieve(state: dict[str, Any]) -> dict[str, Any]:
     workflow_id = state.get("workflow_id", "unknown")
     
     start_time = time.time()
+    WorkflowTracer.on_node_start(workflow_id, "retrieve")
     if retriever and goal:
         try:
-            chunks = retriever.retrieve(goal, top_k=5)
+            chunks = await asyncio.to_thread(retriever.retrieve, goal, top_k=8)
             # Store in cache instead of state bloat
             ref_id = RuntimeCache.save_pickle(chunks, prefix="retrieved_chunks")
             state.setdefault("metadata", {})["retrieved_chunks_ref"] = ref_id
         except Exception as e:
+            WorkflowTracer._log_event("retrieval_error", {"workflow_id": workflow_id, "error": str(e)})
             state.setdefault("metadata", {})["retrieved_chunks_ref"] = None
     else:
         state.setdefault("metadata", {})["retrieved_chunks_ref"] = None
@@ -35,11 +39,21 @@ async def answer(state: dict[str, Any]) -> dict[str, Any]:
     chunks = RuntimeCache.load_pickle(chunks_ref) if chunks_ref else []
     goal = state.get("goal", "")
     workflow_id = state.get("workflow_id", "unknown")
+    WorkflowTracer.on_node_start(workflow_id, "answer")
     
     if not llm_client:
         raise ValueError("llm_client missing in state metadata")
+
+    if not chunks:
+        answer_text = (
+            "I couldn't find sufficiently relevant indexed repository evidence to answer this. "
+            "Run `jarvis index <repository>` and ask again, or point me to the relevant file."
+        )
+        state.setdefault("step_outputs", {})["answer"] = answer_text
+        WorkflowTracer.on_node_complete(workflow_id, "answer", 0)
+        return state
         
-    cb = WorkflowContextBuilder()
+    cb = WorkflowContextBuilder(max_context_tokens=RuntimeSettings.from_environment().context_budget_tokens // 2)
     cb.add_retrieved_chunks(chunks)
     context_str = cb.build()
     
@@ -60,6 +74,7 @@ async def write_artifact(state: dict[str, Any]) -> dict[str, Any]:
     workflow_id = state.get("workflow_id", "unknown")
     
     start_time = time.time()
+    WorkflowTracer.on_node_start(workflow_id, "write_artifact")
     
     writer = ArtifactWriter()
     artifact = writer.write_markdown(

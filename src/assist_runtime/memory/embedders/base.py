@@ -4,6 +4,8 @@ from typing import List
 
 class BaseEmbedder(ABC):
     """
+
+    model_name: str = "unknown"
     Base abstraction for embedding providers.
 
     Responsibilities:
