@@ -148,12 +148,12 @@ class ContextManager:
 
     def for_reflection(
         self, objective: str, step: str, result_summary: str, ledger: str,
-        error: str = "",
+        error: str = "", tool_input: str = "",
     ) -> str:
         return self._select([
             ("Objective", objective, 0), ("Completed step", step, 0),
             ("Current result", result_summary, 0), ("Execution ledger", ledger, 1),
-            ("Error", error, 0),
+            ("Error", error, 0), ("Tool input", tool_input, 1),
         ], budget=self._node_budget(0.35, 400))
 
     def for_responder(

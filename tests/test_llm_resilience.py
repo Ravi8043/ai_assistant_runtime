@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 
+import groq
+import httpx
 import pytest
 
 from assist_runtime.llm.client import UnifiedLLMClient
 from assist_runtime.llm.core.types import LLMResponse
-from assist_runtime.llm.retry import retry_async
+from assist_runtime.llm.retry import is_retryable_error, retry_async
 
 
 def test_retry_retries_transient_errors_but_stops_on_permanent_errors():
@@ -80,3 +82,12 @@ def test_stream_fallback_yields_result_for_non_streaming_provider():
 
 async def _collect(iterator):
     return [token async for token in iterator]
+
+
+def test_stray_tool_call_is_retried_but_other_bad_requests_are_not():
+    def bad_request(code):
+        response = httpx.Response(400, request=httpx.Request("POST", "https://example.test"))
+        return groq.BadRequestError("bad request", response=response, body={"error": {"code": code}})
+
+    assert is_retryable_error(bad_request("tool_use_failed"))
+    assert not is_retryable_error(bad_request("invalid_api_key"))

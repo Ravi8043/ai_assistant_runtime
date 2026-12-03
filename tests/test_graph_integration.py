@@ -68,6 +68,27 @@ def _make_initial_state(input_text: str) -> dict:
     }
 
 
+def test_reflection_sees_what_the_tool_was_given():
+    from assist_runtime.graph.nodes.reflection import create_reflection_node
+    from assist_runtime.graph.state import PlanStep
+
+    llm = _make_mock_llm()
+    llm.generate.return_value = json.dumps({"is_objective_met": True, "step_succeeded": True})
+    state = _make_initial_state("Create a.cpp")
+    state.update(
+        current_plan=ExecutionPlan(
+            objective="Create a.cpp",
+            steps=[PlanStep(step_id=0, task="Write it", tool_suggested="write_file", status="completed")],
+        ),
+        selected_tool="write_file",
+        tool_input={"file_path": "a.cpp", "content": "int answer = 42;"},
+        tool_output={"success": True, "summary": "Content successfully written to a.cpp"},
+    )
+    result = asyncio.run(create_reflection_node(llm, StructuredOutputParser())(state))
+    assert "int answer = 42;" in llm.generate.call_args.kwargs["prompt"]
+    assert result["next_node"] == "responder"
+
+
 async def _conversational_flow():
     """
     TEST 1: Conversational input (no tools needed).

@@ -84,6 +84,9 @@ Examples:
   }}
 }}
 
+The complete response when tools are needed has this shape:
+{{"requires_tools": true, "objective": "<one-line summary>", "steps": [<one or more steps as above>]}}
+
 Respond ONLY with valid JSON. Do not include any reasoning, conversational text, or markdown formatting (like ```json). Just the raw JSON object starting with {{ and ending with }}.
 """
 

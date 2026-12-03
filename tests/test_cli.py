@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib
+import io
 
+from rich.console import Console
 from typer.testing import CliRunner
 
 
@@ -36,3 +38,36 @@ def test_one_shot_free_text_prompt_remains_a_variadic_argument(monkeypatch, tmp_
     )
     assert context.invoked_subcommand is None
     assert context.params["prompt"] == ("Remember", "the", "staging", "target")
+
+
+def test_approval_pauses_spinner_and_shows_input_literally(monkeypatch, tmp_path):
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "jarvis-data"))
+    cli = importlib.import_module("apps.cli.main")
+    output = io.StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=output, force_terminal=True, width=100))
+    payload = {"tool": "write_file", "input": {"content": "x = a[i];\n", "file_path": "a.cpp"}}
+    spinning = []
+
+    def confirm(*args, **kwargs):
+        spinning.append(cli._active_status._live.is_started)
+        return True
+
+    monkeypatch.setattr(cli.typer, "confirm", confirm)
+    with cli._working("working"):
+        assert cli._approve(payload) is True
+        assert cli._active_status._live.is_started
+    assert spinning == [False]
+    assert "write_file" in output.getvalue()
+    assert "x = a[i];" in output.getvalue()
+
+
+def test_aborted_approval_is_a_denial(monkeypatch, tmp_path):
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "jarvis-data"))
+    cli = importlib.import_module("apps.cli.main")
+    monkeypatch.setattr(cli, "console", Console(file=io.StringIO(), force_terminal=True))
+
+    def abort(*args, **kwargs):
+        raise cli.typer.Abort()
+
+    monkeypatch.setattr(cli.typer, "confirm", abort)
+    assert cli._approve({"tool": "write_file", "input": {"file_path": "a.cpp"}}) is False

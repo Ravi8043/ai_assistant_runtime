@@ -9,8 +9,20 @@ from collections.abc import Callable
 from typing import Any
 
 
+def _is_stray_tool_call(exc: BaseException) -> bool:
+    """Groq rejects a completion with a 400 when the model emits an unrequested tool call.
+
+    The request itself is valid, so sampling again normally succeeds.
+    """
+    body = getattr(exc, "body", None)
+    error = body.get("error") if isinstance(body, dict) else None
+    return isinstance(error, dict) and error.get("code") == "tool_use_failed"
+
+
 def is_retryable_error(exc: BaseException) -> bool:
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError, ConnectionError, OSError)):
+        return True
+    if _is_stray_tool_call(exc):
         return True
     status = getattr(exc, "status_code", None)
     if status is None:

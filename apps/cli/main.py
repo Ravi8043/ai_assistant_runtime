@@ -6,12 +6,16 @@ import asyncio
 import hashlib
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
+from rich.status import Status
 from rich.table import Table
+from rich.text import Text
 from typer.core import TyperGroup
 
 from assist_runtime.config.logging import setup_logging
@@ -63,18 +67,57 @@ app.add_typer(sessions_app, name="sessions")
 console = Console()
 
 
+_active_status: Status | None = None
+
+
+@contextmanager
+def _working(message: str) -> Iterator[None]:
+    """Show a spinner that ``_approve`` can pause while it waits for an answer."""
+    global _active_status
+    with console.status(message, spinner="dots") as status:
+        _active_status = status
+        try:
+            yield
+        finally:
+            _active_status = None
+
+
+def _describe_operation(tool_input: object, limit: int = 4000) -> Text:
+    """Render tool input literally; markup parsing would hide text such as ``a[i]``."""
+    if isinstance(tool_input, dict):
+        # Short fields (path, cwd) first so long content cannot push them out.
+        fields = sorted(tool_input.items(), key=lambda item: len(str(item[1])))
+        rendered = "\n".join(
+            f"{key}:\n{value}" if "\n" in str(value) else f"{key}: {value}" for key, value in fields
+        )
+    else:
+        rendered = str(tool_input)
+    if len(rendered) > limit:
+        rendered = f"{rendered[:limit]}\n… {len(rendered) - limit} more characters not shown"
+    return Text(rendered)
+
+
 def _approve(payload: dict[str, object]) -> bool:
     """Ask before risky actions; non-interactive use fails closed."""
     if not console.is_terminal:
         logger.warning("Denied an approval request because no interactive terminal is available")
         return False
-    tool = str(payload.get("tool_name", "tool"))
-    risk = str(payload.get("risk", "sensitive operation"))
-    command = payload.get("command") or payload.get("path") or payload.get("input")
-    console.print(f"[yellow]Jarvis requests approval for {tool} ({risk}).[/yellow]")
-    if command:
-        console.print(Panel(str(command)[:1200], title="Requested operation"))
-    return typer.confirm("Allow this operation?", default=False)
+    # A running spinner redraws its line continuously and erases the prompt,
+    # which makes a pending approval look like a hang.
+    status = _active_status
+    if status is not None:
+        status.stop()
+    try:
+        console.print(f"[yellow]Jarvis wants to run {payload.get('tool', 'a tool')}.[/yellow]")
+        if payload.get("input"):
+            console.print(Panel(_describe_operation(payload["input"]), title="Requested operation"))
+        return typer.confirm("Allow this operation?", default=False)
+    except typer.Abort:
+        console.print("\n[yellow]Not approved.[/yellow]")
+        return False
+    finally:
+        if status is not None:
+            status.start()
 
 
 async def _run_chat(prompt: str, conversation_id: str | None) -> tuple[str, str | None]:
@@ -103,7 +146,7 @@ async def _run_repl(conversation_id: str | None = None) -> None:
                     continue
                 if prompt.lower() in {"exit", "quit"}:
                     break
-                with console.status("Jarvis is planning and working…", spinner="dots"):
+                with _working("Jarvis is planning and working…"):
                     response = await service.chat(prompt, conversation_id=conversation_id)
                 conversation_id = service.last_conversation_id
                 console.print(Panel.fit(response, title="Jarvis"))
@@ -133,7 +176,7 @@ def jarvis(
     if ctx.invoked_subcommand:
         return
     if prompt:
-        with console.status("Jarvis is planning and working…", spinner="dots"):
+        with _working("Jarvis is planning and working…"):
             response, used_id = asyncio.run(_run_chat(" ".join(prompt), conversation_id))
         if used_id:
             console.print(f"[dim]Conversation: {used_id}[/dim]")
