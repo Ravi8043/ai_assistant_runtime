@@ -37,7 +37,8 @@ def test_one_shot_free_text_prompt_remains_a_variadic_argument(monkeypatch, tmp_
         "jarvis", ["Remember", "the", "staging", "target"], resilient_parsing=True
     )
     assert context.invoked_subcommand is None
-    assert context.params["prompt"] == ("Remember", "the", "staging", "target")
+    # Typer returns a tuple or a list here depending on its version.
+    assert list(context.params["prompt"]) == ["Remember", "the", "staging", "target"]
 
 
 def test_approval_pauses_spinner_and_shows_input_literally(monkeypatch, tmp_path):
