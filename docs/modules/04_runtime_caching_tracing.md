@@ -1,23 +1,40 @@
-# Module 04: Context, Cache, Tracing, and Runtime Services
+# 04 Chat service and runtime
 
-**Path:** `src/assist_runtime/runtime/` and `src/assist_runtime/services/`
+Up: [Code map](../INDEX.md)
 
-`ContextManager` applies a shared token budget and builds separate planner, router, executor, reflection, and responder context. It combines the maintained conversation summary, a bounded recent window, the execution ledger, and selectively retrieved history. Token counts use `tiktoken` when available and a conservative character estimate otherwise. Compression retains decisions, pending work, failures, and artifact references.
+`src/assist_runtime/services/` runs chat turns and saves conversations. `src/assist_runtime/runtime/` provides what they need: startup, prompt context, cache and traces.
 
-Large payloads live outside graph state in `RuntimeCache`. Cache artifacts are JSON validated, written atomically, addressed by stable opaque references, and cleaned by age/size policy. The graph stores bounded summaries and references rather than repeated full tool output.
+## Files
 
-`WorkflowTracer` serializes workflow metadata safely, redacts credentials and sensitive values, attaches run IDs and timestamps, and writes structured JSONL records. Application logging uses rotation and private local paths. Tracing is local and telemetry is disabled by default.
+| File | What it does |
+| --- | --- |
+| [services/chat_service.py](../../src/assist_runtime/services/chat_service.py) | `ChatService` runs a turn, handles approvals, resumes unfinished turns and refreshes summaries |
+| [services/conversation_store.py](../../src/assist_runtime/services/conversation_store.py) | `SQLiteConversationStore` saves conversations, messages and the status of each turn |
+| [runtime/application.py](../../src/assist_runtime/runtime/application.py) | `open_chat_runtime` creates everything a chat needs and closes it afterwards. **Start here to see how the parts fit together** |
+| [runtime/context.py](../../src/assist_runtime/runtime/context.py) | `ContextManager` chooses what goes into each prompt and keeps it within the token budget |
+| [runtime/cache.py](../../src/assist_runtime/runtime/cache.py) | `RuntimeCache` saves large data as JSON files and returns a reference |
+| [runtime/tracer.py](../../src/assist_runtime/runtime/tracer.py) | `WorkflowTracer` logs workflow steps. Chat turns are not traced |
+| [runtime/prompt_builder.py](../../src/assist_runtime/runtime/prompt_builder.py) | Prompts for the workflows |
+| [runtime/services/repository_service.py](../../src/assist_runtime/runtime/services/repository_service.py), [runtime/services/summarization_service.py](../../src/assist_runtime/runtime/services/summarization_service.py) | File scan and summaries for `jarvis analyze` |
 
-`RepositoryService` scans within configured roots, rejects secret files and symlink escapes, and stores scan metadata by reference. `SummarizationService` consumes the established repository scan and cache interfaces, applies content-aware cache keys, and returns validated summary structures. Keep workflow payloads and LLM output out of trace metadata.
+## Saved data
 
-```mermaid
-graph TD
-    ChatService --> ContextManager
-    ContextManager -->|compact context| Graph
-    Graph -->|large output| RuntimeCache
-    RuntimeCache -->|opaque artifact ref| Graph
-    Graph --> WorkflowTracer
-    WorkflowTracer --> RedactedJSONL
-```
+Everything is under `JARVIS_DATA_DIR`:
 
-The application runtime owns client and checkpointer lifetimes. Completed checkpoint threads are removed after durable conversation writes; interrupted approvals retain their checkpoint for explicit resume.
+| Path | Contents |
+| --- | --- |
+| `conversations.sqlite3` | Conversations, messages, summaries and turn status |
+| `checkpoints.sqlite3` | Progress of unfinished turns |
+| `cache/` | Tool results and prompt context. Deleted after 7 days or past 512 MB |
+| `indexes/` | Search indexes |
+| `logs/` | `jarvis.log` and `workflow_traces.jsonl` |
+
+To change the conversation tables, add a new `user_version` step in `SQLiteConversationStore.initialize`. Do not edit the existing steps.
+
+## What the model remembers
+
+Each turn gets the conversation summary, up to 8 recent messages, and up to 5 related passages from earlier messages. The summary is rewritten when the message count reaches a multiple of `JARVIS_SUMMARY_AFTER_MESSAGES`.
+
+When a prompt is too long, `ContextManager` keeps the most important sections and shortens or drops the rest. To give a node more information, add a section to its `for_...` method.
+
+Tests: [test_conversation_store.py](../../tests/test_conversation_store.py), [test_runtime_persistence.py](../../tests/test_runtime_persistence.py), [test_context_and_rag.py](../../tests/test_context_and_rag.py)

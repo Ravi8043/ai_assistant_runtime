@@ -35,7 +35,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from assist_runtime.runtime.cache import RuntimeCache
 from assist_runtime.runtime.prompt_builder import PromptBuilder
@@ -61,6 +61,9 @@ class ImportEntry(BaseModel):
 
 
 class FileSummary(BaseModel):
+    # Models often return ports as numbers.
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
     path: str
     module: str
     purpose: str
@@ -77,6 +80,8 @@ class FileSummary(BaseModel):
 
 
 class ModuleSummary(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
     module_name: str
     mandate: str
     entry_points: list[str] = Field(default_factory=list)
@@ -397,7 +402,7 @@ class SummarizationService:
         path = file_meta.get("path", "")
 
         async with semaphore:
-            content = await cls._read_file_safe(path)
+            content = await cls._read_file_safe(file_meta.get("absolute_path") or path)
 
             if not content:
                 logger.debug("Skipping unreadable or empty file | path=%s", path)

@@ -1,22 +1,49 @@
-# Module 05: Tool Registry and Workspace Safety
+# 05 Tools
 
-**Path:** `src/assist_runtime/tools/`
+Up: [Code map](../INDEX.md) · Recipe: [Add a tool](../AGENT_GUIDE.md#add-a-tool)
 
-`ToolRegistry` owns tool definitions and their input schemas. `ToolExecutor` validates inputs, injects the configured workspace, supports async tools, and offloads legacy synchronous tools so they do not block the event loop. Tool failures return structured failure results to the graph for reflection and replanning.
+`src/assist_runtime/tools/` holds the actions the agent can take, and the checks that keep them inside the workspace.
 
-Built-in file tools resolve paths against the configured workspace and verify the resolved target to prevent `..` and symlink escapes. Direct access to credential files, private keys, and secret material is denied. Directory listings and search results are bounded; repository indexing applies a separate secret and generated-file exclusion policy.
+## Available tools
 
-Writes use atomic replacement and pause for human approval. Non-interactive sessions fail closed for operations requiring approval. Approval state is checkpointed so a paused action can be resumed without silently repeating work.
+| Tool | Input | Needs approval |
+| --- | --- | --- |
+| [read_file](../../src/assist_runtime/tools/filesystem/read_file.py) | `path` | No |
+| [list_dir](../../src/assist_runtime/tools/filesystem/list_dir.py) | `path` | No |
+| [find_file](../../src/assist_runtime/tools/filesystem/find_file.py) | `pattern`, `path` | No |
+| [grep_search](../../src/assist_runtime/tools/filesystem/grep_search.py) | `query`, `path` | No |
+| [write_file](../../src/assist_runtime/tools/filesystem/write_file.py) | `file_path`, `content` | Always |
+| [run_command](../../src/assist_runtime/tools/filesystem/run_command.py) | `command`, `cwd`, `timeout` | Unless known to be read-only |
 
-The command tool passes an argv vector to a child process, never constructs a shell command string, applies a timeout and output limit, filters inherited environment values, and terminates the process tree on cancellation. Shell operators are rejected. Only narrowly allowlisted read-only commands run without approval; unknown or mutating commands require an interactive user approval.
+`write_file` uses `file_path`, while the others use `path`.
 
-```mermaid
-graph LR
-    Planner --> Router[Schema and policy validation]
-    Router --> Executor
-    Executor --> FileTools[Workspace-confined file tools]
-    Executor --> Command[Argv process runner]
-    Router --> Approval[Checkpointed approval interrupt]
-```
+## Supporting files
 
-Add new tools with explicit Pydantic input schemas, bounded output, clear side-effect classification, and a test for invalid input and authorization behavior.
+| File | What it does |
+| --- | --- |
+| [base.py](../../src/assist_runtime/tools/base.py) | `BaseTool`, the class every tool extends |
+| [bootstrap.py](../../src/assist_runtime/tools/bootstrap.py) | `load_tools` registers the tools |
+| [registry.py](../../src/assist_runtime/tools/registry.py) | Looks tools up by name |
+| [executor.py](../../src/assist_runtime/tools/executor.py) | `ToolExecutor` decides whether approval is needed, then runs the tool |
+| [filesystem/security.py](../../src/assist_runtime/tools/filesystem/security.py) | Workspace boundary, secret files and the list of read-only commands |
+
+## How approval works
+
+1. `tool_executor` asks `ToolExecutor.approval_required`.
+2. If approval is needed, it calls LangGraph's `interrupt`, which saves the turn and pauses it.
+3. `ChatService` passes the request to `_approve` in `apps/cli/main.py`.
+4. The answer resumes the graph. Yes runs the tool, and no ends the turn.
+
+`_approve` stops the spinner while it waits. Otherwise the spinner erases the question and Jarvis appears to hang. Any code that shows a spinner during a chat must use `_working`, not `console.status`.
+
+## Safety checks
+
+- Paths outside the workspace are refused, including through symlinks.
+- `read_file` and `grep_search` do not open credential or private key files.
+- Commands cannot use shell operators such as `|`, `>` or `&&`.
+- `echo`, Python version checks, `git status` and ordinary `rg` searches inside the workspace run without approval. Everything else asks.
+- Commands have a time limit and an output limit, and do not receive your API keys.
+
+A tool can set `input_model` to a Pydantic model to have its input validated. No built-in tool does this yet.
+
+Tests: [test_tools_safety.py](../../tests/test_tools_safety.py), [test_cli.py](../../tests/test_cli.py)

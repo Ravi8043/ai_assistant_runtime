@@ -3,6 +3,7 @@ import time
 import asyncio
 from assist_runtime.config.settings import RuntimeSettings
 from assist_runtime.memory.retrieval.context_builder import WorkflowContextBuilder
+from assist_runtime.memory.schemas.retrieved_chunk import RetrievedChunk
 from assist_runtime.workflows.artifacts import ArtifactWriter
 from assist_runtime.runtime.prompt_builder import PromptBuilder
 from assist_runtime.runtime.tracer import WorkflowTracer
@@ -20,7 +21,7 @@ async def retrieve(state: dict[str, Any]) -> dict[str, Any]:
         try:
             chunks = await asyncio.to_thread(retriever.retrieve, goal, top_k=8)
             # Store in cache instead of state bloat
-            ref_id = RuntimeCache.save_pickle(chunks, prefix="retrieved_chunks")
+            ref_id = RuntimeCache.save_json(chunks, prefix="retrieved_chunks")
             state.setdefault("metadata", {})["retrieved_chunks_ref"] = ref_id
         except Exception as e:
             WorkflowTracer._log_event("retrieval_error", {"workflow_id": workflow_id, "error": str(e)})
@@ -36,7 +37,8 @@ async def answer(state: dict[str, Any]) -> dict[str, Any]:
     metadata = state.get("metadata", {})
     llm_client = metadata.get("llm_client")
     chunks_ref = metadata.get("retrieved_chunks_ref")
-    chunks = RuntimeCache.load_pickle(chunks_ref) if chunks_ref else []
+    raw_chunks = RuntimeCache.load_json(chunks_ref) if chunks_ref else []
+    chunks = [RetrievedChunk.model_validate(item) for item in (raw_chunks or [])]
     goal = state.get("goal", "")
     workflow_id = state.get("workflow_id", "unknown")
     WorkflowTracer.on_node_start(workflow_id, "answer")

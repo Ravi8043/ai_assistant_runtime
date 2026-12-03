@@ -29,7 +29,7 @@ RESPOND STRICTLY IN VALID JSON FORMAT MATCHING THIS EXACT SCHEMA. DO NOT ESCAPE 
   "sub_modules": ["Symbols imported/exported from here"],
   "file_type": "entrypoint | service | model | tool | workflow | test | config | util",
   "exports": ["public names"],
-  "imports": [{"source": "module", "symbols": ["name"], "is_external": false}],
+  "imports": [{{"source": "module", "symbols": ["name"], "is_external": false}}],
   "env_vars": ["environment variable names only; never include values"],
   "ports": [],
   "side_effects": [],

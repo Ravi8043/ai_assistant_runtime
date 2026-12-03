@@ -1,19 +1,79 @@
-# Module 07: CLI, Configuration, Packaging, and CI
+# 07 CLI, settings and tests
 
-**Paths:** `apps/`, `src/assist_runtime/config/`, `tests/`, `.github/workflows/`, and root packaging files.
+Up: [Code map](../INDEX.md)
 
-The Typer CLI retains `analyze`, `summarize`, `ask`, one-shot prompts, and the interactive REPL. It adds `sessions list/show/resume/delete` and `index`. A REPL keeps one conversation ID; one-shot calls can select a conversation with `--conversation-id`. The lifecycle-managed application runtime opens separate conversation and graph checkpoint databases and closes clients and saver resources reliably.
+## Files
 
-`RuntimeSettings` validates workspace paths, provider names, URLs, budgets, iteration limits, retry/timeouts, and data paths from environment variables. Groq is the default; Ollama is selectable, and provider fallback is optional. Local conversation data and trace files live below the platform application data directory unless `JARVIS_DATA_DIR` overrides it.
+| File | What it does |
+| --- | --- |
+| [apps/cli/main.py](../../apps/cli/main.py) | Every `jarvis` command, the interactive chat and the approval prompt |
+| [config/settings.py](../../src/assist_runtime/config/settings.py) | `RuntimeSettings`: every setting, its default and its limits |
+| [config/logging.py](../../src/assist_runtime/config/logging.py) | Log file, with credentials hidden |
+| [pyproject.toml](../../pyproject.toml) | Dependencies, and the ruff, mypy and pytest configuration |
+| [ci.yml](../../.github/workflows/ci.yml) | GitHub checks |
+| [offline_cases.json](../../evals/offline_cases.json) | Expected agent behavior, described without calling an LLM |
 
-```text
-jarvis "Summarize this change" --conversation-id <id>
-jarvis sessions list
-jarvis sessions show <id>
-jarvis sessions resume <id>
-jarvis sessions delete <id>
-jarvis index [PATH]
-jarvis ask --repo-path PATH "Where is the graph built?"
-```
+## CLI functions
 
-Tests use temporary SQLite databases, mocked LLMs, and offline fixtures. CI runs Ruff, targeted mypy checks, the test suite, and a wheel build on Windows and Ubuntu. Repository RAG offline cases are described in `evals/offline_cases.json`; live-provider evaluations remain opt-in. Install with `python -m pip install -e ".[dev,rag]"` during development.
+| Function | Role |
+| --- | --- |
+| `JarvisGroup` | Tells commands such as `jarvis index` apart from chat text |
+| `jarvis` | Entry point for one-shot and interactive chat |
+| `_run_repl` | The interactive loop |
+| `_working` | The spinner |
+| `_approve`, `_describe_operation` | Ask for approval and show what will run |
+
+The version number is in both `pyproject.toml` and the `jarvis` function.
+
+## Settings
+
+Set these as environment variables or in `.env`. Invalid values stop Jarvis at startup.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `JARVIS_WORKSPACE` | Current folder | Folder the agent's file tools can touch |
+| `JARVIS_DATA_DIR` | `%LOCALAPPDATA%\Jarvis`, or `~/.local/share/jarvis` | Where Jarvis saves its data |
+| `JARVIS_LLM_PROVIDER` | `groq` | `groq` or `ollama` |
+| `JARVIS_LLM_MODEL` | Provider default | Chat model |
+| `JARVIS_LLM_FALLBACK_PROVIDER` | None | Other provider to try after a temporary failure |
+| `JARVIS_LLM_TIMEOUT_SECONDS` | `120` | Time limit per LLM call |
+| `JARVIS_LLM_RETRIES` | `3` | Attempts per LLM call |
+| `JARVIS_OLLAMA_HOST` | Ollama default | Ollama address |
+| `JARVIS_EMBEDDING_PROVIDER` | `sentence_transformer` | Or `ollama`, or `openai_compatible` |
+| `JARVIS_EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Embedding model |
+| `JARVIS_EMBEDDING_BASE_URL` | `https://api.openai.com/v1` | Address for `openai_compatible` |
+| `JARVIS_EMBEDDING_TIMEOUT_SECONDS` | `30` | Time limit for `openai_compatible` |
+| `JARVIS_EMBEDDING_RETRIES` | `3` | Attempts per embedding call |
+| `JARVIS_MAX_ITERATIONS` | `10` | Tool calls per turn |
+| `JARVIS_MAX_PLAN_STEPS` | `20` | Steps in a plan |
+| `JARVIS_MAX_TOOL_OUTPUT_CHARS` | `20000` | Output kept from a command |
+| `JARVIS_CONTEXT_BUDGET_TOKENS` | `8000` | Context selected for a prompt |
+| `JARVIS_MODEL_CONTEXT_WINDOW_TOKENS` | `32000` | Size of the model's context window |
+| `JARVIS_RESERVED_OUTPUT_TOKENS` | `2000` | Part of the window kept for the reply |
+| `JARVIS_SUMMARY_AFTER_MESSAGES` | `12` | Messages between summary updates |
+| `JARVIS_COMMAND_TIMEOUT_SECONDS` | `60` | Default time limit for a command |
+| `JARVIS_AUTO_INDEX_REPOSITORIES` | `true` | Update the index before `jarvis ask` |
+| `JARVIS_DEBUG` | Off | Detailed logs. Read from the environment only, not `.env` |
+
+API keys use their providers' names: `GROQ_API_KEY` and `OPENAI_API_KEY`.
+
+## Tests
+
+| File | Covers |
+| --- | --- |
+| [test_graph_integration.py](../../tests/test_graph_integration.py) | The agent loop, replanning, limits and approval |
+| [test_checkpoint_integration.py](../../tests/test_checkpoint_integration.py) | Resuming after a restart |
+| [test_cli.py](../../tests/test_cli.py) | Commands and the approval prompt |
+| [test_tools_safety.py](../../tests/test_tools_safety.py) | Workspace boundary and command rules |
+| [test_llm_resilience.py](../../tests/test_llm_resilience.py) | Retries and fallback |
+| [test_conversation_store.py](../../tests/test_conversation_store.py) | Saved conversations |
+| [test_context_and_rag.py](../../tests/test_context_and_rag.py) | Prompt context, indexing and search |
+| [test_chroma_store.py](../../tests/test_chroma_store.py), [test_chroma_vector_store.py](../../tests/test_chroma_vector_store.py) | Semantic search storage |
+| [test_workflows.py](../../tests/test_workflows.py) | The `analyze` and `ask` workflows |
+| [test_text_loader.py](../../tests/test_text_loader.py) | Text loading |
+| [test_runtime_persistence.py](../../tests/test_runtime_persistence.py) | Cache, traces and saved reports |
+| [test_offline_evaluations.py](../../tests/test_offline_evaluations.py) | Evaluation cases, and refusing to answer without evidence |
+
+[conftest.py](../../tests/conftest.py) gives each test its own data folder. `test_new_tools.py` in the repository root is an old manual script with a fixed path, and pytest does not run it.
+
+To run the checks, see [Check your work](../AGENT_GUIDE.md#check-your-work).

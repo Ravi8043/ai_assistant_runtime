@@ -1,26 +1,42 @@
-# Module 02: LLM Providers and Structured Parsing
+# 02 LLM
 
-**Path:** `src/assist_runtime/llm/`
+Up: [Code map](../INDEX.md)
 
-`UnifiedLLMClient` keeps the existing `generate(prompt) -> str` API and adds typed `generate_result` responses, streaming, timeout handling, transient-only retries, and optional provider fallback. Provider choice, models, retry count, and timeout come from validated `RuntimeSettings`.
+`src/assist_runtime/llm/` talks to the language model. Everything else calls `UnifiedLLMClient` and does not need to know which provider is in use.
 
-```mermaid
-graph LR
-    Caller --> UnifiedLLMClient
-    UnifiedLLMClient --> Primary[Groq or Ollama]
-    Primary -->|transient failure| Fallback[Optional other provider]
-    UnifiedLLMClient --> StructuredOutputParser
-```
+## Files
 
-Groq remains the default and reads `GROQ_API_KEY` from the environment. Ollama uses the configured host or its local default. Fallback is attempted only for transient failures. Streaming retries/falls back before the first token; after output starts, errors propagate to avoid silently duplicating partial text. Non-streaming providers still work through `stream()` by yielding their completed response.
+| File | What it does |
+| --- | --- |
+| [client.py](../../src/assist_runtime/llm/client.py) | `UnifiedLLMClient`: timeouts, retries and the fallback provider |
+| [providers/groq.py](../../src/assist_runtime/llm/providers/groq.py) | Groq. Default model: `openai/gpt-oss-120b` |
+| [providers/ollama.py](../../src/assist_runtime/llm/providers/ollama.py) | Ollama. Default model: `qwen3:8b` |
+| [retry.py](../../src/assist_runtime/llm/retry.py) | Decides which errors are temporary, and waits between attempts |
+| [timeout.py](../../src/assist_runtime/llm/timeout.py) | Time limit for one call |
+| [parsing/structured.py](../../src/assist_runtime/llm/parsing/structured.py) | `StructuredOutputParser` extracts JSON from a reply, even inside code fences or after `<think>` text |
+| [core/base.py](../../src/assist_runtime/llm/core/base.py), [core/types.py](../../src/assist_runtime/llm/core/types.py) | Provider base class, and response types such as `LLMResponse` |
 
-`LLMResponse` carries text, provider, model, and optional usage metadata. `retry_async` uses capped exponential backoff with jitter and does not retry permanent validation/authentication failures. `with_timeout` bounds each request. `StructuredOutputParser` removes reasoning blocks, parses fenced or raw JSON, and validates results against caller-supplied Pydantic schemas where used.
+`prompts/system.py` and `prompts/templates.py` are empty. See [Change a prompt](../AGENT_GUIDE.md#change-a-prompt) for where prompts live.
 
-```python
-client = UnifiedLLMClient(settings=settings)
-result = await client.generate_result("...", temperature=0.2)
-text = result.content
-await client.aclose()
-```
+## Client methods
 
-Always close the client at the application lifecycle boundary. Keep API keys out of logs and prompts. Offline resilience tests mock provider calls; live provider checks are opt-in.
+| Method | Returns |
+| --- | --- |
+| `generate(prompt)` | The reply text |
+| `generate_result(prompt)` | An `LLMResponse` with text, model and token usage |
+| `stream(prompt)` | Text pieces as they arrive. The CLI does not use this yet |
+| `aclose()` | Nothing. Call it when you are finished |
+
+## Retries
+
+Timeouts, connection errors, rate limits and server errors are retried. Other errors fail at once, with one exception: Groq returns status 400 with code `tool_use_failed` when the model tries to call a tool nobody offered. The request itself is fine, so it is sent again.
+
+The fallback provider is tried only after a temporary failure, and it uses its own default model.
+
+## Add a provider
+
+1. Subclass `BaseLLM` in `providers/`.
+2. Add it to `_make_provider` in `client.py`.
+3. Allow its name in `llm_provider` and `fallback_provider` in `config/settings.py`.
+
+Tests: [test_llm_resilience.py](../../tests/test_llm_resilience.py)

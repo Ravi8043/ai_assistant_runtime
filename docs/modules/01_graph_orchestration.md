@@ -1,40 +1,50 @@
-# Module 01: Graph Orchestration
+# 01 Agent graph
 
-**Path:** `src/assist_runtime/graph/`
+Up: [Code map](../INDEX.md) · Flow diagram: [How one chat turn works](../../ORCHESTRATION.MD)
 
-The chat graph coordinates a single execution turn. `ChatService` creates the plan context and execution ID; node factories perform planning, validation, tool execution, reflection, and response synthesis.
+`src/assist_runtime/graph/` holds the agent loop. Each node is a function that reads the shared state and returns the fields it changes.
 
-```mermaid
-graph TD
-    START --> memory --> planner
-    planner -->|tool work| tool_router --> tool_executor --> reflection
-    reflection -->|more work| planner
-    reflection -->|complete| responder
-    planner -->|conversation| responder
-    planner -->|error| error_handler
-    responder --> END
-    error_handler --> END
-```
+## Files
 
-## State and node contracts
+| File | What it does |
+| --- | --- |
+| [state.py](../../src/assist_runtime/graph/state.py) | `GraphState`, the shared state, plus `ExecutionPlan` and `PlanStep` |
+| [builder.py](../../src/assist_runtime/graph/builder.py) | `build_graph` connects the nodes and compiles the graph |
+| [edges/conditions.py](../../src/assist_runtime/graph/edges/conditions.py) | Picks the next node, mostly from `next_node` in the state |
+| [registry.py](../../src/assist_runtime/graph/registry.py) | `get_compiled_graph`, an in-memory graph for tests and library use. The CLI does not use it |
+| [nodes/memory.py](../../src/assist_runtime/graph/nodes/memory.py) | Checks that the saved conversation context can be read |
+| [nodes/planner.py](../../src/assist_runtime/graph/nodes/planner.py) | Creates the plan, then continues or revises it after each tool |
+| [nodes/tool_router.py](../../src/assist_runtime/graph/nodes/tool_router.py) | Validates the next step before it runs |
+| [nodes/tool_executor.py](../../src/assist_runtime/graph/nodes/tool_executor.py) | Asks for approval if needed, runs the tool and stores the result |
+| [nodes/reflection.py](../../src/assist_runtime/graph/nodes/reflection.py) | Judges whether the objective is met |
+| [nodes/responder.py](../../src/assist_runtime/graph/nodes/responder.py) | Writes the final answer |
+| [nodes/error_node.py](../../src/assist_runtime/graph/nodes/error_node.py) | Turns an error into a message for the user |
 
-- `state.py` defines Pydantic `PlanStep` and `ExecutionPlan` models plus the `GraphState` TypedDict.
-- The graph uses replacement semantics for scalar state fields. Nodes return absolute step indexes and iteration counts, not counter deltas.
-- `messages` contains only the current turn's compact internal milestones and response. Conversation history lives in SQLite.
-- `tool_output_ref` points to JSON in `RuntimeCache`; `tool_output` carries a bounded summary. The responder retrieves selected artifact fields when needed.
-- `context_ref` points to a compact conversation context built by `ChatService`. The memory node validates that reference before planning.
-- `execution_ledger` records tool status, summaries, errors, and artifact references.
+## Key state fields
 
-`planner.py` validates the initial plan, advances to pending steps, and requires a revision after a failed tool. `tool_router.py` validates that the step is pending, checks the iteration ceiling, checks tool registration, and validates a tool-specific Pydantic input model. `tool_executor.py` pauses with `langgraph.types.interrupt` for approval and re-raises `GraphInterrupt` as control flow. `reflection.py` evaluates the result and lets the final allowed tool call be reflected before stopping further work.
+| Field | Meaning |
+| --- | --- |
+| `current_plan`, `current_step_index` | The plan and the step being worked on |
+| `selected_tool`, `tool_input` | What the router approved for execution |
+| `tool_output` | A short preview of the latest result |
+| `tool_output_ref` | Cache reference to the full result |
+| `context_ref` | Cache reference to the conversation context |
+| `execution_ledger` | One short entry per tool call |
+| `current_iteration`, `max_iterations` | Tool calls made, and the limit |
+| `next_node`, `error`, `final_response` | Routing and outcome |
 
-## Checkpointing and recovery
+Returned values replace the old ones, so return the new step index, not an increment. The exception is `messages`, which appends.
 
-`builder.build_graph` accepts an injected checkpointer. The application runtime supplies `AsyncSqliteSaver`; library/test construction falls back to `InMemorySaver`. Each user turn has a distinct checkpoint thread. `ChatService` removes completed threads after the conversation response is durable and retains interrupted approval threads.
+## What the LLM must return
 
-Recovery resumes an approval interrupt directly. If a crash leaves the checkpoint before `tool_executor`, Jarvis reports an uncertain side effect and will not replay the command. Completed node checkpoints can continue from the next graph node.
+| Node | Expected JSON | If it cannot be parsed |
+| --- | --- | --- |
+| `planner`, first call | `requires_tools`, `objective`, `steps` | Answers without tools |
+| `planner`, later calls | `action`: `complete`, `continue` or `revise` | Continues the current plan |
+| `reflection` | `is_objective_met`, `step_succeeded`, `should_revise_plan`, `reasoning` | Continues the current plan |
 
-`registry.get_compiled_graph` caches graphs by runtime configuration. The CLI uses the lifecycle-managed runtime so the client and persistent checkpointer are closed at session end.
+JSON that parses but has a missing or invalid `requires_tools` ends the turn with an error. So does any `action` other than `revise` after a failed step.
 
-## Validation
+A successful file write returns only a confirmation, so reflection also receives the tool's input. Without it, the model cannot see what was written and may treat the write as a failure.
 
-`tests/test_graph_integration.py` covers conversation-only turns, tool execution, explicit step advancement, iteration limits, failed-tool replanning, and approval pause/resume. Keep graph nodes thin; add business logic to services and preserve these paths when changing edges.
+Tests: [test_graph_integration.py](../../tests/test_graph_integration.py), [test_checkpoint_integration.py](../../tests/test_checkpoint_integration.py)

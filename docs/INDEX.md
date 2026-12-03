@@ -1,66 +1,69 @@
-# Jarvis Architecture Index
+# Code map
 
-Jarvis is a local, single-user CLI agent. The application layer owns resource lifetimes; services handle persistence and recovery; LangGraph coordinates one turn at a time; workflows implement repeatable repository and document tasks.
+This is the starting point for anyone, human or coding agent, working on Jarvis. Find the area you need below, open its page, and go from there to the exact file.
 
-## Runtime topology
+## How the docs are organized
+
+```text
+README.md                          install and use Jarvis
+└── docs/INDEX.md                  you are here: the whole repository at a glance
+    ├── ORCHESTRATION.MD           what happens during one chat turn, start to finish
+    ├── docs/AGENT_GUIDE.md        rules to keep, and recipes for common changes
+    ├── docs/NEXT_PHASE_ROADMAP.md known bugs, limits and deferred work
+    └── docs/modules/              one page per code area, listing every file
+```
+
+For most changes, read [ORCHESTRATION.MD](../ORCHESTRATION.MD), then the [rules](AGENT_GUIDE.md#rules), then the one module page you need. If something looks broken, check the [known bugs](NEXT_PHASE_ROADMAP.md#known-bugs).
+
+## Code areas
+
+| Folder | Responsible for | Page |
+| --- | --- | --- |
+| `apps/cli/` | Commands, interactive chat, approval prompt | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
+| `src/assist_runtime/services/` | Running a chat turn, saving conversations | [04 Chat service and runtime](modules/04_runtime_caching_tracing.md) |
+| `src/assist_runtime/runtime/` | Startup, prompt context, cache, traces | [04 Chat service and runtime](modules/04_runtime_caching_tracing.md) |
+| `src/assist_runtime/graph/` | The agent loop: plan, run tools, reflect, answer | [01 Agent graph](modules/01_graph_orchestration.md) |
+| `src/assist_runtime/tools/` | Tools the agent can call, and their safety checks | [05 Tools](modules/05_tools_filesystem.md) |
+| `src/assist_runtime/llm/` | Groq and Ollama, retries, parsing JSON replies | [02 LLM](modules/02_llm_core_parsing.md) |
+| `src/assist_runtime/memory/` | Loading, chunking, indexing and searching text | [03 Memory and search](modules/03_memory_rag.md) |
+| `src/assist_runtime/workflows/` | The `analyze`, `summarize` and `ask` pipelines | [06 Workflows](modules/06_workflows_artifacts.md) |
+| `src/assist_runtime/config/` | Settings and logging | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
+| `tests/`, `evals/`, `.github/` | Tests, offline evaluation cases, CI | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
+
+Skip `build/`, `env003/`, `jarvis_runtime.egg-info/` and `__pycache__/`: they are generated.
+
+## How the areas connect
 
 ```mermaid
 graph TD
-    CLI --> Runtime[Application runtime]
-    Runtime --> Chat[ChatService]
-    Chat --> History[(conversations.sqlite3)]
-    Chat --> Graph[LangGraph per-turn execution]
-    Graph --> Checkpoints[(checkpoints.sqlite3)]
-    Graph --> Context[ContextManager]
-    Context --> Cache[(JSON artifact cache)]
-    Chat --> ConversationRAG[Conversation retrieval]
-    CLI --> RepositoryIndexer
-    RepositoryIndexer --> Manifest[(SQLite index manifest)]
-    RepositoryIndexer --> FTS[(SQLite FTS5)]
-    RepositoryIndexer --> Chroma[(Optional Chroma vectors)]
+    CLI["apps/cli/"] --> App[runtime/application.py]
+    App --> Chat[services/chat_service.py]
+    Chat --> Graph["graph/"]
+    Chat --> Store[services/conversation_store.py]
+    Chat --> Memory["memory/"]
+    Graph --> LLM["llm/"]
+    Graph --> Tools["tools/"]
+    CLI --> Workflows["workflows/"]
+    CLI --> Memory
+    Workflows --> LLM
+    Workflows --> Memory
 ```
 
-Conversation history and execution checkpoints are separate stores. Each chat turn gets a new execution ID and a checkpoint thread. The runtime closes the SQLite checkpointer and LLM clients after each CLI session. Completed checkpoint threads are removed after the assistant response is durable; interrupted approval checkpoints remain available for resume.
+Chat goes through the graph. The `analyze`, `summarize` and `ask` commands do not: they run fixed pipelines in `workflows/`.
 
-The agent graph is `memory → planner → tool_router → tool_executor → reflection → planner/responder/error_handler`. The memory node resolves its compact context reference. Services own business logic; graph nodes validate inputs, invoke services, and return structured state updates.
+## Where to look
 
-## Key packages
-
-| Package | Responsibility |
+| I want to change… | Open |
 | --- | --- |
-| `config` | Validated runtime settings, platform data paths, private local-data directories, logging |
-| `services` | SQLite conversation and execution history; chat orchestration and recovery |
-| `graph` | Typed plan/state, node factories, approval interrupts, bounded iteration routing |
-| `runtime` | Per-node context selection, JSON artifact cache, prompt construction, redacted traces |
-| `tools` | Tool registry and async-compatible execution boundary; workspace-scoped file tools and argv command runner |
-| `memory` | Loaders, structure-aware chunking, embedding adapters, Chroma storage, SQLite FTS5, hybrid retrieval, citations |
-| `workflows` | Repository analysis, document summaries, repository Q&A, and atomic run-scoped artifacts |
-| `apps/cli` | REPL, one-shot chat, session management, indexing, repository Q&A, and existing workflows |
-
-## Persistence and context
-
-The data directory contains:
-
-- `conversations.sqlite3`: conversations, messages, summaries, and execution status.
-- `checkpoints.sqlite3`: LangGraph execution state only.
-- `cache/`: bounded JSON artifacts referenced by ID from graph state.
-- `indexes/`: repository manifest, FTS5 indexes, and the optional Chroma persistence directory.
-- `logs/`: rotating application logs and structured workflow traces.
-
-Conversation turns load the maintained summary, a bounded recent window, and selectively retrieved messages. Planner, router, executor, reflection, and responder receive different context sections and budgets. Large tool outputs remain in the cache; nodes retrieve selected details through stable references. Token counts use `tiktoken` when available and a character-based fallback otherwise.
-
-## Repository and conversation retrieval
-
-Repository indexing supports Python, Markdown, JavaScript, TypeScript, Java, Kotlin, Go, Rust, JSON, text, and common configuration formats. It hashes files, chunks code and Markdown around structure, records source lines, skips ignored and secret files, and removes stale chunks. SQLite FTS5 remains usable without semantic dependencies. When configured and installed, Chroma adds semantic retrieval; reciprocal-rank fusion combines both result sets.
-
-Conversation memory is indexed by conversation ID. It shares retrieval abstractions with repository RAG while keeping namespaces and deletion independent. Retrieval context removes duplicate chunks, applies token budgets, and includes file/line citations when available. Repository Q&A abstains when it finds no relevant evidence.
-
-## Tool boundaries
-
-The configured workspace is the boundary for built-in filesystem tools. Symlink targets are resolved before access. Credential files and private keys are excluded from indexing and direct reads are denied. Writes pause for approval and use atomic replacement. Commands run with argv, a timeout, bounded output, filtered environment variables, and process cleanup. Shell operators are rejected; allowlisted read-only commands can run directly, and unknown or mutating operations require an interactive approval. Non-interactive execution fails closed.
-
-## Local development
-
-Install with `python -m pip install -e ".[rag]"`; use `python -m pip install -e ".[dev,rag]"` for tests, linting, type checks, and packaging. The CLI is exposed as `jarvis` or via `python -m apps.cli.main`. See the README for commands and configuration details.
-
-The CI workflow runs lint, targeted type checks, offline tests on Windows and Ubuntu, and a wheel build. The curated offline evaluation set is in `evals/offline_cases.json`.
+| How the agent plans, or its planning prompt | [graph/nodes/planner.py](../src/assist_runtime/graph/nodes/planner.py) |
+| How it decides a task is finished | [graph/nodes/reflection.py](../src/assist_runtime/graph/nodes/reflection.py) |
+| The wording and style of answers | [graph/nodes/responder.py](../src/assist_runtime/graph/nodes/responder.py) |
+| The order of steps in the agent loop | [graph/builder.py](../src/assist_runtime/graph/builder.py) and [graph/edges/conditions.py](../src/assist_runtime/graph/edges/conditions.py) |
+| How much history or tool output a prompt gets | [runtime/context.py](../src/assist_runtime/runtime/context.py) |
+| Which tools exist | [tools/bootstrap.py](../src/assist_runtime/tools/bootstrap.py) |
+| Which actions need approval | [tools/executor.py](../src/assist_runtime/tools/executor.py) and [tools/filesystem/security.py](../src/assist_runtime/tools/filesystem/security.py) |
+| The approval prompt, spinner or commands | [apps/cli/main.py](../apps/cli/main.py) |
+| The model, provider or retry behavior | [llm/client.py](../src/assist_runtime/llm/client.py) and [llm/retry.py](../src/assist_runtime/llm/retry.py) |
+| Saved conversations | [services/conversation_store.py](../src/assist_runtime/services/conversation_store.py) |
+| What gets indexed for search | [memory/loaders/directory_loader.py](../src/assist_runtime/memory/loaders/directory_loader.py) |
+| A setting or its default | [config/settings.py](../src/assist_runtime/config/settings.py) |
