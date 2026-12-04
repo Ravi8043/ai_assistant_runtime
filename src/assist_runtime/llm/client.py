@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage
@@ -26,7 +26,7 @@ def _make_provider(
     if name == "ollama":
         return OllamaClient(model=model or "qwen3:8b", host=host, context_tokens=context_tokens)
     if name == "groq":
-        return GroqClient(model=model or "openai/gpt-oss-120b")
+        return GroqClient(model=model or "qwen/qwen3.8-27b")
     raise ValueError(f"Unsupported LLM provider: {name}")
 
 
@@ -58,6 +58,8 @@ class UnifiedLLMClient:
             )
         self.timeout = timeout if timeout is not None else settings.llm_timeout_seconds
         self.retries = retries if retries is not None else settings.llm_retries
+        # Called with what is happening: "thinking", "text" (a piece of the reply) or "wait" (seconds).
+        self.on_event: Callable[[str, str], None] | None = None
 
     async def generate_result(
         self,
@@ -108,9 +110,19 @@ class UnifiedLLMClient:
     async def chat(self, messages: list[AnyMessage], tools: list[dict[str, Any]]) -> AIMessage:
         """Return the model's next message, which may ask for tool calls."""
 
+        notify = self.on_event
+
         async def call(provider: Any) -> AIMessage:
+            async def attempt() -> AIMessage:
+                if notify is None:
+                    return await with_timeout(provider.chat(messages, tools), self.timeout)
+                notify("thinking", "")
+                reply = provider.chat(messages, tools, on_text=lambda text: notify("text", text))
+                return await with_timeout(reply, self.timeout)
+
             return await retry_async(
-                lambda: with_timeout(provider.chat(messages, tools), self.timeout), retries=self.retries
+                attempt, retries=self.retries,
+                on_wait=lambda seconds: notify("wait", f"{seconds:.0f}") if notify else None,
             )
 
         try:

@@ -219,11 +219,13 @@ async def _interrupt_then_resume(tmp_path, monkeypatch, first_llm, first_loop="t
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    ran, asked = [], []
+    ran, asked, turns = [], [], []
 
     async def execute(self, name, tool_input, *, approved=False):
         ran.append(name)
-        raise asyncio.CancelledError
+        # Cancel from outside, like a real stop. LangGraph treats a cancellation raised in here as a failed step.
+        turns[0].cancel()
+        await asyncio.sleep(60)
 
     def approve(payload):
         asked.append(payload["tool"])
@@ -243,8 +245,9 @@ async def _interrupt_then_resume(tmp_path, monkeypatch, first_llm, first_loop="t
         async with application.open_chat_runtime(settings, approval_callback=approve) as service:
             service.conversation_memory = None
             if conversation_id is None:
+                turns.append(asyncio.create_task(service.chat("Run the tests")))
                 with pytest.raises(asyncio.CancelledError):
-                    await service.chat("Run the tests")
+                    await turns[0]
                 conversation_id = service.last_conversation_id
             else:
                 return await service.resume_pending(conversation_id), ran, asked
@@ -289,3 +292,13 @@ def test_call_rejected_by_the_provider_goes_back_to_the_model(tmp_path):
 def test_number_limits_are_not_in_the_tool_definitions():
     definitions = str(_tool_definitions(load_tools()))
     assert "minimum" not in definitions and "maximum" not in definitions
+
+
+def test_each_tool_is_reported_as_it_runs(tmp_path):
+    events = []
+    llm = FakeLLM(("read_file", {"path": "a.py"}), ("list_dir", {}), "Done.")
+    (tmp_path / "a.py").write_text(BUG, encoding="utf-8")
+    run(tmp_path, llm, on_event=lambda kind, text: events.append((kind, text)))
+    assert events == [
+        ("tool", "read_file a.py"), ("done", "read_file a.py"), ("tool", "list_dir ."), ("done", "list_dir ."),
+    ]

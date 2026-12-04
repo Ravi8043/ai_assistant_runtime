@@ -8,35 +8,36 @@
 
 | | New loop | Old loop |
 | --- | --- | --- |
-| Progress | 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩⬜⬜⬜⬜ | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ |
-| Solved | **12 of 12 tried** | Not run yet |
+| Progress | 🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩 | ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜ |
+| Solved | **16 of 16 tried** | Not run yet |
 | Not solved | 0 | – |
-| Not run yet | 4 | 16 |
-| Average tokens per task | 6,736 | – |
-| Average time per task | 6.2 s | – |
+| Not run yet | 0 | 16 |
+| Average tokens per task | 6,782 | – |
+| Average time per task | 5.5 s | – |
+| Solved by model | gpt-oss-120b: 12 of 12<br>qwen3.8-27b: 4 of 4 | – |
 
 ## The 16 tasks
 
-Jarvis gets each task in its own folder. A task counts as solved only if its test passes afterwards. Tokens are shown next to each result.
+Jarvis gets each task in its own folder. A task counts as solved only if its test passes afterwards. Each result shows the tokens used and the model.
 
 | Type | Task | What Jarvis has to do | Lines in largest file | New loop | Old loop |
 | --- | --- | --- | --- | --- | --- |
-| Bug fix | `average` | An average divides by the wrong number | 3 | ✅ 5,294 | ⏳ |
-| Bug fix | `last_page` | A page count is one too high | 3 | ✅ 5,869 | ⏳ |
-| Bug fix | `shared_list` | New shopping carts share each other's items | 6 | ✅ 7,698 | ⏳ |
-| Bug fix | `unique_order` | Removing duplicates loses the original order | 2 | ✅ 7,064 | ⏳ |
-| Bug fix | `bug_in_helper` | An invoice total is wrong because of a bug in another file | 6 | ✅ 7,137 | ⏳ |
-| Bug fix | `nested_defaults` | Changing one setting loses the other defaults | 6 | ✅ 6,974 | ⏳ |
-| Bug fix | `swallowed_error` | A retry helper hides the final error | 6 | ✅ 7,311 | ⏳ |
-| Bug fix | `text_numbers` | A CSV total returns the wrong result | 8 | ✅ 5,362 | ⏳ |
-| Long file | `long_file_bug` | Find and fix a wrong discount | 363 | ✅ 7,211 | ⏳ |
-| Long file | `long_file_feature` | Make shipping free for large orders | 362 | ✅ 7,976 | ⏳ |
-| New feature | `new_file` | Create a Roman numeral converter in a new file | 1 | ✅ 6,572 | ⏳ |
-| New feature | `new_option` | Add a command-line option | 12 | ✅ 6,358 | ⏳ |
-| New feature | `validation` | Refuse invalid bank withdrawals | 7 | ⏳ | ⏳ |
-| New feature | `use_existing_helper` | Add a function that reuses existing code | 3 | ⏳ | ⏳ |
-| Careful change | `rename` | Rename a function across three files | 5 | ⏳ | ⏳ |
-| Careful change | `keep_comments` | Add a shape without losing the comments | 11 | ⏳ | ⏳ |
+| Bug fix | `average` | An average divides by the wrong number | 3 | ✅ 5,294 (gpt-oss-120b) | ⏳ |
+| Bug fix | `last_page` | A page count is one too high | 3 | ✅ 5,869 (gpt-oss-120b) | ⏳ |
+| Bug fix | `shared_list` | New shopping carts share each other's items | 6 | ✅ 7,698 (gpt-oss-120b) | ⏳ |
+| Bug fix | `unique_order` | Removing duplicates loses the original order | 2 | ✅ 7,064 (gpt-oss-120b) | ⏳ |
+| Bug fix | `bug_in_helper` | An invoice total is wrong because of a bug in another file | 6 | ✅ 7,137 (gpt-oss-120b) | ⏳ |
+| Bug fix | `nested_defaults` | Changing one setting loses the other defaults | 6 | ✅ 6,974 (gpt-oss-120b) | ⏳ |
+| Bug fix | `swallowed_error` | A retry helper hides the final error | 6 | ✅ 7,311 (gpt-oss-120b) | ⏳ |
+| Bug fix | `text_numbers` | A CSV total returns the wrong result | 8 | ✅ 5,362 (gpt-oss-120b) | ⏳ |
+| Long file | `long_file_bug` | Find and fix a wrong discount | 363 | ✅ 7,211 (gpt-oss-120b) | ⏳ |
+| Long file | `long_file_feature` | Make shipping free for large orders | 362 | ✅ 7,976 (gpt-oss-120b) | ⏳ |
+| New feature | `new_file` | Create a Roman numeral converter in a new file | 1 | ✅ 6,572 (gpt-oss-120b) | ⏳ |
+| New feature | `new_option` | Add a command-line option | 12 | ✅ 6,358 (gpt-oss-120b) | ⏳ |
+| New feature | `validation` | Refuse invalid bank withdrawals | 7 | ✅ 7,324 (qwen3.8-27b) | ⏳ |
+| New feature | `use_existing_helper` | Add a function that reuses existing code | 3 | ✅ 6,616 (qwen3.8-27b) | ⏳ |
+| Careful change | `rename` | Rename a function across three files | 5 | ✅ 6,936 (qwen3.8-27b) | ⏳ |
+| Careful change | `keep_comments` | Add a shape without losing the comments | 11 | ✅ 6,805 (qwen3.8-27b) | ⏳ |
 
 ## How the two loops work
 

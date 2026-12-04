@@ -1,6 +1,6 @@
 # Jarvis: next phase plan
 
-**Status: Phase 1 is done. Phase 2 is built, but not all measured.** Groq's daily token limit stopped the first run.
+**Status: Phases 1 and 2 are done, except measuring the old loop.** Phase 3 has started and is paused.
 
 **Goal:** Jarvis reliably fixes bugs in real code, and someone else can install and use it.
 
@@ -189,16 +189,17 @@ They are closed with the message "Execution ended without a recoverable checkpoi
 - [x] Keep it out of CI, where tests never call a real model.
 - [ ] Compare the two loops, then ask for approval to delete the old one.
 
-**So far:** the new loop solved all 12 tasks it tried, at about 6,700 tokens each. [evals/RESULTS.md](evals/RESULTS.md) shows every task and compares the two loops.
+**So far:** the new loop solved all 16 tasks, at about 6,800 tokens each. `gpt-oss-120b` ran 12 of them and `qwen3.8-27b`, the new default model, ran 4. [evals/RESULTS.md](evals/RESULTS.md) shows every task and compares the two loops.
 
-**Waiting for the owner to say when to run these.** They need more of Groq's daily tokens:
+**Waiting for the owner to say when to run this:**
 
-1. Finish the last 4 tasks, about 28,000 tokens: `python evals/coding.py --missing`
-2. Measure the old loop, up to 128,000 tokens: `python evals/coding.py --loop planner --missing`
+- Measure the old loop, up to 128,000 tokens: `python evals/coding.py --loop planner --missing`
 
 **Done when:** one command prints a score, and that score is saved as the baseline.
 
 ## Phase 3: Make it pleasant to use
+
+**Where it stopped:** the code that streams replies and reports each tool and rate-limit wait is built and tested, but the terminal does not show any of it yet. Connect it in `apps/cli/main.py` next (pass `on_event` to `open_chat_runtime`). The spinner already shows the elapsed time.
 
 - [ ] Stream answers, and show each tool as it runs.
 - [ ] Show a diff before each edit.

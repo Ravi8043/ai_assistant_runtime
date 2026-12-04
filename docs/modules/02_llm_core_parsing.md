@@ -9,9 +9,10 @@ Up: [Code map](../INDEX.md)
 | File | What it does |
 | --- | --- |
 | [client.py](../../src/assist_runtime/llm/client.py) | `UnifiedLLMClient`: timeouts, retries and the fallback provider |
-| [providers/groq.py](../../src/assist_runtime/llm/providers/groq.py) | Groq. Default model: `openai/gpt-oss-120b` |
+| [providers/groq.py](../../src/assist_runtime/llm/providers/groq.py) | Groq. Default model: `qwen/qwen3.8-27b` |
 | [providers/ollama.py](../../src/assist_runtime/llm/providers/ollama.py) | Ollama. Default model: `qwen3:8b` |
 | [retry.py](../../src/assist_runtime/llm/retry.py) | Decides which errors are temporary, and waits between attempts |
+| [streaming.py](../../src/assist_runtime/llm/streaming.py) | Puts a streamed reply back together. The terminal does not use it yet |
 | [timeout.py](../../src/assist_runtime/llm/timeout.py) | Time limit for one call |
 | [parsing/structured.py](../../src/assist_runtime/llm/parsing/structured.py) | `StructuredOutputParser` extracts JSON from a reply, even inside code fences or after `<think>` text |
 | [core/base.py](../../src/assist_runtime/llm/core/base.py), [core/types.py](../../src/assist_runtime/llm/core/types.py) | Provider base class, and response types such as `LLMResponse` |

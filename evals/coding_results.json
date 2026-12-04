@@ -2,75 +2,115 @@
   "tools": {
     "average": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 5294,
       "requests": 6,
       "seconds": 6.6
     },
     "last_page": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 5869,
       "requests": 6,
       "seconds": 8.9
     },
     "shared_list": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 7698,
       "requests": 8,
       "seconds": 7.8
     },
     "unique_order": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 7064,
       "requests": 8,
       "seconds": 6.1
     },
     "bug_in_helper": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 7137,
       "requests": 7,
       "seconds": 10.6
     },
     "nested_defaults": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 6974,
       "requests": 7,
       "seconds": 6.4
     },
     "swallowed_error": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 7311,
       "requests": 8,
       "seconds": 5.6
     },
     "text_numbers": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 5362,
       "requests": 6,
       "seconds": 5.4
     },
     "long_file_bug": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 7211,
       "requests": 6,
       "seconds": 5.4
     },
     "long_file_feature": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 7976,
       "requests": 5,
       "seconds": 2.3
     },
     "new_file": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 6572,
       "requests": 6,
       "seconds": 5.6
     },
     "new_option": {
       "solved": true,
+      "model": "openai/gpt-oss-120b",
       "tokens": 6358,
       "requests": 7,
       "seconds": 3.9
+    },
+    "validation": {
+      "solved": true,
+      "model": "qwen/qwen3.8-27b",
+      "tokens": 7324,
+      "requests": 5,
+      "seconds": 3.4
+    },
+    "use_existing_helper": {
+      "solved": true,
+      "model": "qwen/qwen3.8-27b",
+      "tokens": 6616,
+      "requests": 5,
+      "seconds": 2.6
+    },
+    "rename": {
+      "solved": true,
+      "model": "qwen/qwen3.8-27b",
+      "tokens": 6936,
+      "requests": 5,
+      "seconds": 4.1
+    },
+    "keep_comments": {
+      "solved": true,
+      "model": "qwen/qwen3.8-27b",
+      "tokens": 6805,
+      "requests": 5,
+      "seconds": 3.5
     }
   }
 }

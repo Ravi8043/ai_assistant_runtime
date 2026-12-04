@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 from assist_runtime.llm.core.base import BaseLLM
 from assist_runtime.llm.core.types import LLMResponse, TokenUsage
+from assist_runtime.llm.streaming import collect_reply
 
 
 class GroqClient(BaseLLM):
     provider_name = "groq"
 
-    def __init__(self, model: str = "openai/gpt-oss-120b") -> None:
+    def __init__(self, model: str = "qwen/qwen3.8-27b") -> None:
         from langchain_groq import ChatGroq
 
         self.model = model
@@ -42,8 +43,13 @@ class GroqClient(BaseLLM):
         message = await self.client.ainvoke(prompt, config={"metadata": kwargs}, temperature=temperature)
         return self._response(message, self.model)
 
-    async def chat(self, messages: list[Any], tools: list[dict[str, Any]]) -> Any:
-        return await self.tool_client.bind_tools(tools).ainvoke(messages, temperature=0.2)
+    async def chat(
+        self, messages: list[Any], tools: list[dict[str, Any]], on_text: Callable[[str], None] | None = None,
+    ) -> Any:
+        model = self.tool_client.bind_tools(tools)
+        if on_text is not None:
+            return await collect_reply(model.astream(messages, temperature=0.2), on_text)
+        return await model.ainvoke(messages, temperature=0.2)
 
     async def generate(self, prompt: str, temperature: float = 0.7, **kwargs: Any) -> str:
         return (await self.generate_response(prompt, temperature=temperature, **kwargs)).content

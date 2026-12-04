@@ -86,3 +86,14 @@ def test_answers_with_brackets_are_shown_in_full(monkeypatch, tmp_path):
     result = CliRunner().invoke(cli.app, ["hello"])
     assert result.exit_code == 0, result.output
     assert "Use a[i] in [/src/app]" in output.getvalue()
+
+
+def test_spinner_shows_the_elapsed_time(monkeypatch):
+    cli = importlib.import_module("apps.cli.main")
+    output = io.StringIO()
+    console = Console(file=output, width=100)
+    elapsed = cli._Elapsed("Jarvis is on it…")
+    for passed, expected in ((7, "Jarvis is on it… 7s"), (65, "Jarvis is on it… 1m 05s")):
+        elapsed.started = cli.time.monotonic() - passed - 0.5
+        console.print(elapsed)
+        assert expected in output.getvalue()

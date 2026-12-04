@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import platform
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, RemoveMessage, SystemMessage, ToolMessage
@@ -145,6 +146,7 @@ def build_agent_graph(
     tool_registry: ToolRegistry,
     request_budget_tokens: int = 5000,
     checkpointer: Any | None = None,
+    on_event: Callable[[str, str], None] | None = None,
 ) -> Any:
     tools = _tool_definitions(tool_registry)
     # Three characters per token is a cautious estimate for code.
@@ -233,9 +235,15 @@ def build_agent_graph(
 
     async def run_tool(state: GraphState) -> dict[str, Any]:
         name, tool_input = str(state["selected_tool"]), state["tool_input"] or {}
+        target = _ledger_entry(name, tool_input, "")["target"]
+        label = target if name == "run_command" else f"{name} {target}".strip()
+        if on_event is not None:
+            on_event("tool", label)
         # Only the approval step leads here.
         result = await tool_executor.aexecute(name, tool_input, approved=True)
         succeeded = bool(result.get("success"))
+        if on_event is not None:
+            on_event("done" if succeeded else "failed", label)
         return {
             "messages": [ToolMessage(
                 _render(result), tool_call_id=_waiting_calls(state["messages"])[0]["id"], name=name,

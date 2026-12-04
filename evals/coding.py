@@ -157,6 +157,7 @@ async def run_task(task: dict[str, Any], loop: str, meter: Meter) -> dict[str, A
             service.llm_client.provider = meter.provider
         return {
             "solved": is_solved(task, project),
+            "model": meter.provider.model,
             "tokens": meter.tokens,
             "requests": meter.requests,
             "seconds": round(seconds, 1),

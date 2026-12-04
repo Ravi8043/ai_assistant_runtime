@@ -28,6 +28,7 @@ from assist_runtime.tools.executor import ToolExecutor
 async def open_chat_runtime(
     settings: RuntimeSettings | None = None,
     approval_callback: Callable[[dict[str, Any]], Any] | None = None,
+    on_event: Callable[[str, str], None] | None = None,
 ) -> AsyncIterator[ChatService]:
     """Open the conversation store and async SQLite checkpoint saver once."""
     settings = settings or RuntimeSettings.from_environment()
@@ -66,6 +67,7 @@ async def open_chat_runtime(
     )
     os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
     llm_client = UnifiedLLMClient(settings=settings)
+    llm_client.on_event = on_event
     tool_registry = load_tools()
     tool_executor = ToolExecutor(tool_registry, workspace=settings.workspace)
     async with aiosqlite.connect(str(settings.checkpoint_db)) as connection:
@@ -79,6 +81,7 @@ async def open_chat_runtime(
                 tool_registry=tool_registry,
                 request_budget_tokens=settings.request_budget_tokens,
                 checkpointer=checkpointer,
+                on_event=on_event,
             )
         else:
             graph = build_graph(

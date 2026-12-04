@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import ollama
 
 from assist_runtime.llm.core.base import BaseLLM
 from assist_runtime.llm.core.types import LLMResponse, TokenUsage
+from assist_runtime.llm.streaming import collect_reply
 
 
 class OllamaClient(BaseLLM):
@@ -50,8 +51,13 @@ class OllamaClient(BaseLLM):
             finish_reason=self._field(response, "done_reason"),
         )
 
-    async def chat(self, messages: list[Any], tools: list[dict[str, Any]]) -> Any:
-        return await self.tool_client.bind_tools(tools).ainvoke(messages)
+    async def chat(
+        self, messages: list[Any], tools: list[dict[str, Any]], on_text: Callable[[str], None] | None = None,
+    ) -> Any:
+        model = self.tool_client.bind_tools(tools)
+        if on_text is not None:
+            return await collect_reply(model.astream(messages), on_text)
+        return await model.ainvoke(messages)
 
     async def generate(self, prompt: str, temperature: float = 0.7, **kwargs: Any) -> str:
         return (await self.generate_response(prompt, temperature=temperature, **kwargs)).content

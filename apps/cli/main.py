@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -75,11 +76,23 @@ console = Console()
 _active_status: Status | None = None
 
 
+class _Elapsed:
+    """Spinner text that shows how long the work has taken so far."""
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+        self.started = time.monotonic()
+
+    def __rich__(self) -> Text:
+        minutes, seconds = divmod(int(time.monotonic() - self.started), 60)
+        return Text(f"{self.message} {f'{minutes}m {seconds:02}s' if minutes else f'{seconds}s'}")
+
+
 @contextmanager
 def _working(message: str) -> Iterator[None]:
     """Show a spinner that ``_approve`` can pause while it waits for an answer."""
     global _active_status
-    with console.status(message, spinner="aesthetic") as status:
+    with console.status(_Elapsed(message), spinner="aesthetic") as status:
         _active_status = status
         try:
             yield
@@ -151,7 +164,7 @@ async def _run_repl(conversation_id: str | None = None) -> None:
                     continue
                 if prompt.lower() in {"exit", "quit"}:
                     break
-                with _working("Jarvis is planning and working…"):
+                with _working("Jarvis is on it…"):
                     response = await service.chat(prompt, conversation_id=conversation_id)
                 conversation_id = service.last_conversation_id
                 console.print(Panel.fit(Text(response), title="Jarvis"))
@@ -181,7 +194,7 @@ def jarvis(
     if ctx.invoked_subcommand:
         return
     if prompt:
-        with _working("Jarvis is planning and working…"):
+        with _working("Jarvis is on it…"):
             response, used_id = asyncio.run(_run_chat(" ".join(prompt), conversation_id))
         if used_id:
             console.print(f"[dim]Conversation: {used_id}[/dim]")

@@ -13,19 +13,24 @@ MAX_REQUESTED_WAIT = 90.0
 MAX_TOTAL_REQUESTED_WAIT = 180.0
 
 
+def _provider_error(exc: BaseException) -> dict[str, Any]:
+    """Return the provider's error details. A streamed reply sends them without the outer "error"."""
+    body = getattr(exc, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    return error if isinstance(error, dict) else {}
+
+
 def _is_stray_tool_call(exc: BaseException) -> bool:
     """Groq rejects a completion with a 400 when the model emits an unrequested tool call.
 
     The request itself is valid, so sampling again normally succeeds.
     """
-    body = getattr(exc, "body", None)
-    error = body.get("error") if isinstance(body, dict) else None
-    return isinstance(error, dict) and error.get("code") == "tool_use_failed"
+    return _provider_error(exc).get("code") == "tool_use_failed"
 
 
 def rejected_tool_call(exc: BaseException) -> str | None:
     """Return why the provider rejected the model's tool call, if that is what happened."""
-    return str(getattr(exc, "body")["error"].get("message")) if _is_stray_tool_call(exc) else None
+    return str(_provider_error(exc).get("message")) if _is_stray_tool_call(exc) else None
 
 
 def is_retryable_error(exc: BaseException) -> bool:
@@ -55,6 +60,7 @@ async def retry_async(
     max_backoff: float = 8.0,
     jitter: float = 0.25,
     retry_if: Callable[[BaseException], bool] = is_retryable_error,
+    on_wait: Callable[[float], None] | None = None,
 ) -> Any:
     attempts = max(1, retries)
     attempt = 0
@@ -77,6 +83,8 @@ async def retry_async(
                 attempt += 1
                 if attempt >= attempts:
                     raise
+            if wait and on_wait is not None:
+                on_wait(wait)
             await asyncio.sleep(max(delay, wait))
 
 

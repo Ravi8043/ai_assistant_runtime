@@ -25,7 +25,7 @@ TEMPLATE = """\
 
 ## The {count} tasks
 
-Jarvis gets each task in its own folder. A task counts as solved only if its test passes afterwards. Tokens are shown next to each result.
+Jarvis gets each task in its own folder. A task counts as solved only if its test passes afterwards. Each result shows the tokens used and the model.
 
 | Type | Task | What Jarvis has to do | Lines in largest file | New loop | Old loop |
 | --- | --- | --- | --- | --- | --- |
@@ -83,8 +83,12 @@ def _lines(task: dict[str, Any]) -> int:
         return max(len(file.read_text(encoding="utf-8").splitlines()) for file in Path(folder).iterdir())
 
 
+def _short(model: str) -> str:
+    return model.split("/")[-1]
+
+
 def _cell(row: dict[str, Any] | None) -> str:
-    return f"{'✅' if row['solved'] else '❌'} {row['tokens']:,}" if row else "⏳"
+    return f"{'✅' if row['solved'] else '❌'} {row['tokens']:,} ({_short(row['model'])})" if row else "⏳"
 
 
 def _detail(row: dict[str, Any] | None) -> str:
@@ -101,14 +105,19 @@ def build_report(tasks: list[dict[str, Any]], stored: dict[str, dict[str, Any]])
         solved = sum(row["solved"] for row in done)
         bar = "🟩" * solved + "🟥" * (len(done) - solved) + "⬜" * (len(tasks) - len(done))
         if not done:
-            return [bar, "Not run yet", "–", str(len(tasks)), "–", "–"]
+            return [bar, "Not run yet", "–", str(len(tasks)), "–", "–", "–"]
+        models = []
+        for model in dict.fromkeys(row["model"] for row in done):
+            rows = [row["solved"] for row in done if row["model"] == model]
+            models.append(f"{_short(model)}: {sum(rows)} of {len(rows)}")
         return [
             bar, f"**{solved} of {len(done)} tried**", str(len(done) - solved), str(len(tasks) - len(done)),
             f"{sum(row['tokens'] for row in done) / len(done):,.0f}",
             f"{sum(row['seconds'] for row in done) / len(done):.1f} s",
+            "<br>".join(models),
         ]
 
-    labels = ["Progress", "Solved", "Not solved", "Not run yet", "Average tokens per task", "Average time per task"]
+    labels = ["Progress", "Solved", "Not solved", "Not run yet", "Average tokens per task", "Average time per task", "Solved by model"]
     return TEMPLATE.format(
         count=len(tasks),
         score="\n".join(f"| {a} | {b} | {c} |" for a, b, c in zip(labels, score(new), score(old))),

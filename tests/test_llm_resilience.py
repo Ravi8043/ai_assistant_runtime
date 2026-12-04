@@ -170,3 +170,58 @@ def test_requested_waits_do_not_use_up_the_retries(monkeypatch):
     with pytest.raises(groq.RateLimitError):
         chat()
     assert len(waits) == 5
+
+
+def test_streamed_replies_are_put_back_together(monkeypatch):
+    from langchain_core.messages import AIMessageChunk
+    from assist_runtime.llm.streaming import collect_reply
+
+    def call(args, name=None, id=None):
+        return AIMessageChunk("", tool_call_chunks=[
+            {"name": name, "args": args, "id": id, "index": 0, "type": "tool_call_chunk"}
+        ])
+
+    async def stream(*chunks):
+        for chunk in chunks:
+            yield chunk
+
+    heard = []
+    reply = asyncio.run(collect_reply(
+        stream(AIMessageChunk("Look"), AIMessageChunk("ing"), call('{"path"', "read_file", "1"), call(': "a.py"}')),
+        heard.append,
+    ))
+    assert (heard, reply.text) == (["Look", "ing"], "Looking")
+    assert [(c["name"], c["args"]) for c in reply.tool_calls] == [("read_file", {"path": "a.py"})]
+
+    # Input that was cut off must not be repaired and run.
+    reply = asyncio.run(collect_reply(stream(call('{"content": "half a fi', "write_file", "1")), heard.append))
+    assert reply.tool_calls == []
+    assert reply.invalid_tool_calls[0]["name"] == "write_file"
+
+
+def test_chat_reports_its_progress(monkeypatch):
+    class Streaming(ChatProvider):
+        async def chat(self, messages, tools, on_text=None):
+            reply = await super().chat(messages, tools)
+            on_text(reply)
+            return reply
+
+    events = []
+    client = UnifiedLLMClient(provider=Streaming(_rate_limited(42), "answer"), retries=3, timeout=1)
+    client.on_event = lambda kind, text: events.append((kind, text))
+
+    async def sleep(seconds):
+        pass
+
+    monkeypatch.setattr("assist_runtime.llm.retry.asyncio.sleep", sleep)
+    assert asyncio.run(client.chat([], [])) == "answer"
+    assert events == [("thinking", ""), ("wait", "42"), ("thinking", ""), ("text", "answer")]
+
+
+def test_rejected_tool_calls_are_recognized_in_streamed_replies():
+    from assist_runtime.llm.retry import rejected_tool_call
+
+    request = httpx.Request("POST", "https://example.test")
+    error = groq.APIError("bad", request, body={"code": "tool_use_failed", "message": "path is missing"})
+    assert rejected_tool_call(error) == "path is missing"
+    assert rejected_tool_call(groq.APIError("bad", request, body={"code": "other"})) is None
