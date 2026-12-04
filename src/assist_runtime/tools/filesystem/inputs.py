@@ -6,13 +6,13 @@ reply, so the tools check them instead.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ReadFileInput(BaseModel):
     path: str
-    start_line: int = 1
-    end_line: int | None = None
+    line_start: int = 1
+    line_end: int | None = None
 
 
 class ListDirInput(BaseModel):
@@ -27,6 +27,7 @@ class FindFileInput(BaseModel):
 class GrepSearchInput(BaseModel):
     query: str = Field(description="Regular expression")
     path: str = "."
+    max_results: int = 100
 
 
 class EditFileInput(BaseModel):
@@ -44,3 +45,9 @@ class RunCommandInput(BaseModel):
     command: str = Field(description="One program and its arguments")
     cwd: str = "."
     timeout: int | None = Field(default=None, description="Seconds, at most 3600")
+
+    @field_validator("timeout")
+    @classmethod
+    def _milliseconds(cls, value: int | None) -> int | None:
+        """Models often give milliseconds, so read a value over the limit that way."""
+        return value // 1000 if value and value > 3600 else value

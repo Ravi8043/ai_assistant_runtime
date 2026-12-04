@@ -8,7 +8,7 @@ Up: [Code map](../INDEX.md) · Recipe: [Add a tool](../AGENT_GUIDE.md#add-a-tool
 
 | Tool | Input | Needs approval |
 | --- | --- | --- |
-| [read_file](../../src/assist_runtime/tools/filesystem/read_file.py) | `path`, `start_line`, `end_line` | No |
+| [read_file](../../src/assist_runtime/tools/filesystem/read_file.py) | `path`, `line_start`, `line_end` | No |
 | [list_dir](../../src/assist_runtime/tools/filesystem/list_dir.py) | `path` | No |
 | [find_file](../../src/assist_runtime/tools/filesystem/find_file.py) | `pattern`, `path` | No |
 | [grep_search](../../src/assist_runtime/tools/filesystem/grep_search.py) | `query`, `path` | No |

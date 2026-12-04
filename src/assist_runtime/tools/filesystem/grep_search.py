@@ -31,6 +31,7 @@ class GrepSearchTool(BaseTool):
         except re.error as e:
             return {"success": False, "error": f"Invalid regex pattern: {e}"}
 
+        limit = max(1, min(100, input_data.get("max_results", 100)))
         ignored_dirs = DirectoryLoader.IGNORE_DIRS
         ignored_exts = {".exe", ".dll", ".so", ".jpg", ".png", ".pdf", ".zip", ".tar", ".gz", ".pyc"}
         
@@ -38,7 +39,7 @@ class GrepSearchTool(BaseTool):
         root = self.resolve_path(".")
         
         def search_file(file_path: Path):
-            if len(matches) >= 100:
+            if len(matches) >= limit:
                 return
             try:
                 file_path = self.resolve_path(file_path)
@@ -51,13 +52,13 @@ class GrepSearchTool(BaseTool):
                 for i, line in enumerate(lines, 1):
                     if pattern.search(line):
                         matches.append({"file": file_path.relative_to(root).as_posix(), "line_number": i, "content": line.strip()[:500]})
-                        if len(matches) >= 100:
+                        if len(matches) >= limit:
                             break
             except (UnicodeDecodeError, PermissionError, OSError):
                 pass
                 
         def search_dir(current_dir: Path):
-            if len(matches) >= 100:
+            if len(matches) >= limit:
                 return
             try:
                 for item in current_dir.iterdir():
@@ -87,5 +88,5 @@ class GrepSearchTool(BaseTool):
             "query": query,
             "matches": matches,
             "count": len(matches),
-            "note": "Output capped at 100 matches" if len(matches) >= 100 else ""
+            "note": f"Output capped at {limit} matches" if len(matches) >= limit else ""
         }

@@ -85,6 +85,6 @@ python -m pytest tests -q
 python -m build
 ```
 
-Tests never call a real LLM. CI installs the newest allowed package versions, so it can fail on a change in Typer or another dependency while your older local environment passes.
+Tests never call a real LLM. After changing the agent loop, a tool or a prompt, also run the [coding tasks](modules/07_apps_cli_config_tests.md#measure-jarvis-on-coding-tasks). CI installs the newest allowed package versions, so it can fail on a change in Typer or another dependency while your older local environment passes.
 
 When you add, move or remove a file, update its [module page](INDEX.md#code-areas).

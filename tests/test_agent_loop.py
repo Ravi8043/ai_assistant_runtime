@@ -118,10 +118,10 @@ def test_declined_command_counts_as_an_attempt_to_test(tmp_path):
     (("read_file", {"path": "missing.py"}), "does not exist"),
     (("read_file", {"path": "../outside.py"}), "outside"),
     (("read_file", {}), "path: Field required"),
-    (("read_file", {"path": "a.py", "line_start": 9}), "accepts: path, start_line, end_line"),
+    (("read_file", {"path": "a.py", "from_line": 9}), "accepts: path, line_start, line_end"),
     (("open_browser", {}), "no tool named"),
     (("run_command", {"command": "cd src && pytest"}), "Shell operators"),
-    (("run_command", {"command": "pytest", "timeout": 100000}), "between 1 and 3600"),
+    (("run_command", {"command": "pytest", "timeout": 0}), "between 1 and 3600"),
     (("edit_file", {"path": "missing.py", "old_text": "a", "new_text": "b"}), "does not exist"),
 ])
 def test_problems_go_back_to_the_model_without_asking_the_user(tmp_path, call, reason):

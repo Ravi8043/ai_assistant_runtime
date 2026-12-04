@@ -12,6 +12,8 @@ Up: [Code map](../INDEX.md)
 | [pyproject.toml](../../pyproject.toml) | Dependencies, and the ruff, mypy and pytest configuration |
 | [ci.yml](../../.github/workflows/ci.yml) | GitHub checks |
 | [offline_cases.json](../../evals/offline_cases.json) | Expected agent behavior, described without calling an LLM |
+| [coding.py](../../evals/coding.py), [coding_tasks.toml](../../evals/coding_tasks.toml) | Small coding tasks that measure how well Jarvis fixes real code |
+| [RESULTS.md](../../evals/RESULTS.md) | **The scores, task by task, with both loops compared.** Built by [report.py](../../evals/report.py) from [coding_results.json](../../evals/coding_results.json) |
 
 ## CLI functions
 
@@ -76,8 +78,29 @@ API keys use their providers' names: `GROQ_API_KEY` and `OPENAI_API_KEY`.
 | [test_workflows.py](../../tests/test_workflows.py) | The `analyze` and `ask` workflows |
 | [test_text_loader.py](../../tests/test_text_loader.py) | Text loading |
 | [test_runtime_persistence.py](../../tests/test_runtime_persistence.py) | Cache, traces and saved reports |
+| [test_coding_tasks.py](../../tests/test_coding_tasks.py) | The coding tasks themselves. Every one must start out unsolved |
 | [test_offline_evaluations.py](../../tests/test_offline_evaluations.py) | Evaluation cases, and refusing to answer without evidence |
 
 [conftest.py](../../tests/conftest.py) gives each test its own data folder. `test_new_tools.py` in the repository root is an old manual script with a fixed path, and pytest does not run it.
 
 To run the checks, see [Check your work](../AGENT_GUIDE.md#check-your-work).
+
+## Measure Jarvis on coding tasks
+
+```powershell
+python evals/coding.py
+```
+
+This asks the real model to solve each task in its own temporary folder, then runs the task's test. It prints the success rate, tokens and time.
+
+| Option | Effect |
+| --- | --- |
+| Task names, such as `average rename` | Run only those tasks |
+| `--loop planner` | Use the old loop |
+| `--tokens 8000` | Tokens allowed per minute, and per task. A task that needs more is stopped |
+| `--save` | Store the results in `coding_results.json`. Saved tasks that are not rerun keep their old result |
+| `--missing` | Run and store only the tasks that have no stored result |
+
+It always uses Groq. A full run uses about 110,000 tokens, and the current Groq key allows 200,000 a day. If the daily limit stops a run, continue later with `--missing`.
+
+Jarvis runs tests and Python code without asking here, and other commands are refused. The folders are not a sandbox. To add a task, follow the notes at the top of `coding_tasks.toml`.

@@ -1,0 +1,434 @@
+# Small coding tasks for evals/coding.py.
+#
+# kind    the group shown in RESULTS.md
+# about   a short description for RESULTS.md
+# prompt  what Jarvis is asked to do
+# files   the project it starts with. "{{filler 40}}" becomes 40 generated functions
+# test    decides whether the task is solved. It must fail before Jarvis starts
+# hidden  if true, Jarvis cannot see the test
+
+# --- Fix a bug ---
+
+[[task]]
+id = "average"
+kind = "Bug fix"
+about = "An average divides by the wrong number"
+prompt = "test_task.py fails. Fix the code."
+files."stats.py" = '''
+def average(values):
+    total = sum(values)
+    return total / (len(values) + 1)
+'''
+test = '''
+from stats import average
+
+
+def test_average():
+    assert average([2, 4]) == 3
+    assert average([5]) == 5
+'''
+
+[[task]]
+id = "last_page"
+kind = "Bug fix"
+about = "A page count is one too high"
+prompt = "test_task.py fails. Fix the code."
+files."pages.py" = '''
+def page_count(items, per_page):
+    """Return how many pages are needed."""
+    return items // per_page + 1
+'''
+test = '''
+from pages import page_count
+
+
+def test_page_count():
+    assert page_count(21, 10) == 3
+    assert page_count(20, 10) == 2
+    assert page_count(0, 10) == 0
+'''
+
+[[task]]
+id = "shared_list"
+kind = "Bug fix"
+about = "New shopping carts share each other's items"
+prompt = "Carts created one after another contain each other's items. Fix it."
+hidden = true
+files."cart.py" = '''
+class Cart:
+    def __init__(self, items=[]):
+        self.items = items
+
+    def add(self, name):
+        self.items.append(name)
+'''
+test = '''
+from cart import Cart
+
+
+def test_carts_are_separate():
+    first, second = Cart(), Cart()
+    first.add("pen")
+    assert first.items == ["pen"]
+    assert second.items == []
+    assert Cart(["cup"]).items == ["cup"]
+'''
+
+[[task]]
+id = "unique_order"
+kind = "Bug fix"
+about = "Removing duplicates loses the original order"
+prompt = "unique() in names.py should keep the order in which names first appear. Fix it."
+hidden = true
+files."names.py" = '''
+def unique(names):
+    return sorted(set(names))
+'''
+test = '''
+from names import unique
+
+
+def test_order_is_kept():
+    assert unique(["zoe", "adam", "zoe", "mia"]) == ["zoe", "adam", "mia"]
+'''
+
+[[task]]
+id = "bug_in_helper"
+kind = "Bug fix"
+about = "An invoice total is wrong because of a bug in another file"
+prompt = "test_task.py fails. Fix the code."
+files."invoice.py" = '''
+from tax import tax_for
+
+
+def invoice_total(lines, country):
+    subtotal = sum(price * count for price, count in lines)
+    return subtotal + tax_for(subtotal, country)
+'''
+files."tax.py" = '''
+RATES = {"DE": 19, "FR": 20, "US": 0}
+
+
+def tax_for(amount, country):
+    return amount * RATES[country]
+'''
+test = '''
+from invoice import invoice_total
+
+
+def test_invoice_total():
+    assert invoice_total([(50, 2)], "DE") == 119
+    assert invoice_total([(10, 1)], "US") == 10
+'''
+
+[[task]]
+id = "nested_defaults"
+kind = "Bug fix"
+about = "Changing one setting loses the other defaults"
+prompt = "In config.py, setting one nested option loses the other defaults in that section. Fix it."
+hidden = true
+files."config.py" = '''
+DEFAULTS = {"log": {"level": "info", "file": "app.log"}, "port": 80}
+
+
+def load(options):
+    """Return the defaults with the user's options applied."""
+    return {**DEFAULTS, **options}
+'''
+test = '''
+from config import DEFAULTS, load
+
+
+def test_nested_options_are_merged():
+    assert load({"log": {"level": "debug"}}) == {"log": {"level": "debug", "file": "app.log"}, "port": 80}
+    assert load({"port": 90})["port"] == 90
+    assert DEFAULTS["log"]["level"] == "info"
+'''
+
+[[task]]
+id = "swallowed_error"
+kind = "Bug fix"
+about = "A retry helper hides the final error"
+prompt = "When every attempt fails, retry() returns None. It should raise the last error instead."
+hidden = true
+files."retry.py" = '''
+def retry(action, attempts=3):
+    for _ in range(attempts):
+        try:
+            return action()
+        except Exception:
+            pass
+'''
+test = '''
+import pytest
+from retry import retry
+
+
+def test_last_error_is_raised():
+    calls = []
+
+    def fail():
+        calls.append(1)
+        raise ValueError(len(calls))
+
+    with pytest.raises(ValueError, match="3"):
+        retry(fail)
+    assert len(calls) == 3
+    assert retry(lambda: 7) == 7
+'''
+
+[[task]]
+id = "text_numbers"
+kind = "Bug fix"
+about = "A CSV total returns the wrong result"
+prompt = "test_task.py fails. Fix the code."
+files."report.py" = '''
+import csv
+import io
+
+
+def total(text):
+    """Add up the amount column of a CSV file."""
+    rows = csv.DictReader(io.StringIO(text))
+    return max(row["amount"] for row in rows)
+'''
+test = '''
+from report import total
+
+
+def test_total():
+    assert total("name,amount\na,10\nb,9\n") == 19
+    assert total("name,amount\n") == 0
+'''
+
+# --- Fix a bug in a long file ---
+
+[[task]]
+id = "long_file_bug"
+kind = "Long file"
+about = "Find and fix a wrong discount"
+prompt = "test_task.py fails. Fix the code."
+files."orders.py" = '''
+{{filler 45}}
+def discounted(price, percent):
+    reduction = price * percent / 10
+    return price - reduction
+
+
+{{filler 45}}
+'''
+test = '''
+from orders import discounted
+
+
+def test_discounted():
+    assert discounted(200, 10) == 180
+'''
+
+[[task]]
+id = "long_file_feature"
+kind = "Long file"
+about = "Make shipping free for large orders"
+prompt = "In shop.py, shipping() should be free for orders of 100 or more."
+hidden = true
+files."shop.py" = '''
+{{filler 60}}
+def shipping(order_total, express=False):
+    return 15 if express else 5
+
+
+{{filler 30}}
+'''
+test = '''
+from shop import shipping
+
+
+def test_shipping():
+    assert shipping(100) == 0
+    assert shipping(250, express=True) == 0
+    assert shipping(99) == 5
+    assert shipping(99, express=True) == 15
+'''
+
+# --- Add something ---
+
+[[task]]
+id = "new_file"
+kind = "New feature"
+about = "Create a Roman numeral converter in a new file"
+prompt = "Create roman.py with a function to_roman(number) that returns the Roman numeral for 1 to 3999."
+hidden = true
+files."README.md" = '''
+Number helpers.
+'''
+test = '''
+from roman import to_roman
+
+
+def test_to_roman():
+    assert [to_roman(n) for n in (1, 4, 9, 40, 90, 1994, 3999)] == [
+        "I", "IV", "IX", "XL", "XC", "MCMXCIV", "MMMCMXCIX",
+    ]
+'''
+
+[[task]]
+id = "new_option"
+kind = "New feature"
+about = "Add a command-line option"
+prompt = "Add an --upper option to greet.py that prints the greeting in capital letters."
+hidden = true
+files."greet.py" = '''
+import argparse
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("name")
+    args = parser.parse_args(argv)
+    print(f"Hello, {args.name}!")
+
+
+if __name__ == "__main__":
+    main()
+'''
+test = '''
+from greet import main
+
+
+def test_upper(capsys):
+    main(["Ada", "--upper"])
+    main(["Ada"])
+    assert capsys.readouterr().out == "HELLO, ADA!\nHello, Ada!\n"
+'''
+
+[[task]]
+id = "validation"
+kind = "New feature"
+about = "Refuse invalid bank withdrawals"
+prompt = "withdraw() in account.py should raise ValueError if the amount is not positive or is more than the balance."
+hidden = true
+files."account.py" = '''
+class Account:
+    def __init__(self, balance=0):
+        self.balance = balance
+
+    def withdraw(self, amount):
+        self.balance -= amount
+        return self.balance
+'''
+test = '''
+import pytest
+from account import Account
+
+
+def test_withdraw():
+    account = Account(50)
+    for amount in (0, -5, 51):
+        with pytest.raises(ValueError):
+            account.withdraw(amount)
+    assert account.balance == 50
+    assert account.withdraw(50) == 0
+'''
+
+[[task]]
+id = "use_existing_helper"
+kind = "New feature"
+about = "Add a function that reuses existing code"
+prompt = "Add initials(full_name) to people.py. It should return 'AL' for '  ada   lovelace '. Reuse clean() from text.py."
+hidden = true
+files."people.py" = '''
+def greeting(name):
+    return f"Dear {name},"
+'''
+files."text.py" = '''
+def clean(value):
+    """Trim the text and collapse repeated spaces."""
+    return " ".join(value.split())
+'''
+test = '''
+from pathlib import Path
+
+from people import greeting, initials
+
+
+def test_initials():
+    assert initials("  ada   lovelace ") == "AL"
+    assert greeting("Ada") == "Dear Ada,"
+    assert "clean(" in Path("people.py").read_text()
+'''
+
+# --- Change existing code without breaking it ---
+
+[[task]]
+id = "rename"
+kind = "Careful change"
+about = "Rename a function across three files"
+prompt = "Rename the function fetch to load_user everywhere in this project."
+hidden = true
+files."users.py" = '''
+def fetch(user_id):
+    return {"id": user_id}
+'''
+files."profile_page.py" = '''
+from users import fetch
+
+
+def title(user_id):
+    return f"User {fetch(user_id)['id']}"
+'''
+files."export.py" = '''
+import users
+
+
+def export(ids):
+    return [users.fetch(i) for i in ids]
+'''
+test = '''
+import export
+import profile_page
+import users
+
+
+def test_renamed_everywhere():
+    assert users.load_user(3) == {"id": 3}
+    assert not hasattr(users, "fetch")
+    assert profile_page.title(3) == "User 3"
+    assert export.export([1]) == [{"id": 1}]
+'''
+
+[[task]]
+id = "keep_comments"
+kind = "Careful change"
+about = "Add a shape without losing the comments"
+prompt = "area() in shapes.py should also accept a circle, given as {'kind': 'circle', 'radius': 2}."
+hidden = true
+files."shapes.py" = '''
+import math
+
+# Sizes are in centimetres.
+
+
+def area(shape):
+    # Squares are stored with one side only.
+    if shape["kind"] == "square":
+        return shape["side"] ** 2
+    # Unknown shapes are an error, not zero.
+    raise ValueError(shape["kind"])
+'''
+test = '''
+import math
+from pathlib import Path
+
+import pytest
+from shapes import area
+
+
+def test_circle_and_comments():
+    assert area({"kind": "circle", "radius": 2}) == pytest.approx(4 * math.pi)
+    assert area({"kind": "square", "side": 3}) == 9
+    with pytest.raises(ValueError):
+        area({"kind": "blob"})
+    text = Path("shapes.py").read_text()
+    for comment in ("Sizes are in centimetres.", "with one side only.", "an error, not zero."):
+        assert comment in text
+'''

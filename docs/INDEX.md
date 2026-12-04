@@ -28,7 +28,7 @@ For most changes, read [ORCHESTRATION.MD](../ORCHESTRATION.MD), then the [rules]
 | `src/assist_runtime/memory/` | Loading, chunking, indexing and searching text | [03 Memory and search](modules/03_memory_rag.md) |
 | `src/assist_runtime/workflows/` | The `analyze`, `summarize` and `ask` pipelines | [06 Workflows](modules/06_workflows_artifacts.md) |
 | `src/assist_runtime/config/` | Settings and logging | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
-| `tests/`, `evals/`, `.github/` | Tests, offline evaluation cases, CI | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
+| `tests/`, `evals/`, `.github/` | Tests, coding tasks that measure Jarvis, CI | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
 
 Skip `build/`, `env003/`, `jarvis_runtime.egg-info/` and `__pycache__/`: they are generated.
 

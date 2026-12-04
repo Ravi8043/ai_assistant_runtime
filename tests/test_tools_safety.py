@@ -141,11 +141,11 @@ def test_read_file_returns_numbered_ranges(tmp_path):
     reader = _tool("read_file", tmp_path)
     first = reader.execute({"path": "long.py"})
     assert first["content"].startswith("1\tline 1\n")
-    assert (first["end_line"], first["total_lines"], first["truncated"]) == (200, 363, True)
-    part = reader.execute({"path": "long.py", "start_line": 362, "end_line": 900})
+    assert (first["line_end"], first["total_lines"], first["truncated"]) == (200, 363, True)
+    part = reader.execute({"path": "long.py", "line_start": 362, "line_end": 900})
     assert part["content"] == "362\tline 362\n363\tline 363"
     assert not part["truncated"]
-    assert not reader.execute({"path": "long.py", "start_line": 364})["success"]
+    assert not reader.execute({"path": "long.py", "line_start": 364})["success"]
     (tmp_path / "empty.py").touch()
     assert reader.execute({"path": "empty.py"})["content"] == ""
 
@@ -209,3 +209,13 @@ def test_programs_come_from_path_and_not_the_current_folder(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
     result = asyncio.run(tool.aexecute({"command": "planted"}, approved=True))
     assert "not found" in result["error"]
+
+
+def test_inputs_models_often_use_are_accepted(tmp_path):
+    from assist_runtime.tools.filesystem.inputs import RunCommandInput
+
+    assert RunCommandInput(command="pytest", timeout=100000).timeout == 100
+    assert RunCommandInput(command="pytest", timeout=300).timeout == 300
+    (tmp_path / "a.txt").write_text("x\n" * 9, encoding="utf-8")
+    result = _tool("grep_search", tmp_path).execute({"query": "x", "max_results": 2})
+    assert (result["count"], result["note"]) == (2, "Output capped at 2 matches")

@@ -11,7 +11,7 @@ class ReadFileTool(BaseTool):
     name = "read_file"
     input_model = ReadFileInput
 
-    description = 'Reads numbered lines of a file, up to 200 at a time. Required tool_input: {"path": "<file_path>"}. Optional: "start_line", "end_line"'
+    description = 'Reads numbered lines of a file, up to 200 at a time. Required tool_input: {"path": "<file_path>"}. Optional: "line_start", "line_end"'
 
     def execute(self, input_data: dict):
         
@@ -28,10 +28,10 @@ class ReadFileTool(BaseTool):
             return {"success": False, "error": "File exceeds the 1 MB read limit"}
 
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        start = max(1, input_data.get("start_line") or 1)
+        start = max(1, input_data.get("line_start") or 1)
         if start > max(1, len(lines)):
             return {"success": False, "error": f"The file has only {len(lines)} lines"}
-        last = min(input_data.get("end_line") or len(lines), len(lines), start + 199)
+        last = min(input_data.get("line_end") or len(lines), len(lines), start + 199)
         numbered: list[str] = []
         size = 0
         for number in range(start, last + 1):
@@ -46,8 +46,8 @@ class ReadFileTool(BaseTool):
             "success": True,
             "path": str(path.relative_to(self.resolve_path("."))),
             "content": "\n".join(numbered),
-            "start_line": start,
-            "end_line": end,
+            "line_start": start,
+            "line_end": end,
             "total_lines": len(lines),
             "truncated": end < len(lines),
             }

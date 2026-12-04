@@ -1,6 +1,6 @@
 # Jarvis: next phase plan
 
-**Status: Phase 1 is built and waiting for the owner's review.** One check is still open: fixing a bug in a 363-line file with Groq.
+**Status: Phase 1 is done. Phase 2 is built, but not all measured.** Groq's daily token limit stopped the first run.
 
 **Goal:** Jarvis reliably fixes bugs in real code, and someone else can install and use it.
 
@@ -155,7 +155,7 @@ Run the tests, ruff and mypy after every step.
 - [x] **5. Switch to the new loop,** and fix the answer display.
   *Test:* the existing tests for the old loop still pass. An unfinished turn from the old loop is closed with a message.
 - [x] **6. Update the docs.**
-- [ ] **7. Try it with Groq.** Fix one bug in a 3-line file and one in a 363-line file, in temporary folders, with a pause between runs. At most four runs in total.
+- [x] **7. Try it with Groq.** Fix one bug in a 3-line file and one in a 363-line file, in temporary folders, with a pause between runs. At most four runs in total.
 
   | Run | Result |
   | --- | --- |
@@ -164,7 +164,7 @@ Run the tests, ruff and mypy after every step.
   | 363-line file, second try | Not fixed. Groq rejected a tool call because of a limit in the tool's definition. Now fixed |
   | 363-line file, third try | Not fixed. 24 requests, 536 s, 67,918 tokens. The model misnamed the line range, so it kept getting the wrong lines. Now fixed |
 
-  The last fix has only been tested with a fake model, because all four runs were used.
+  After the last fix, Jarvis fixed the 363-line file during Phase 2, using 7,211 tokens.
 
 ### Unfinished turns from the old loop
 
@@ -184,10 +184,17 @@ They are closed with the message "Execution ended without a recoverable checkpoi
 
 ## Phase 2: Measure it
 
-- [ ] Create 15–20 small coding tasks, each checked by its own tests.
-- [ ] Add a command that runs them in temporary folders and reports success rate, tokens and time.
-- [ ] Keep it out of CI, where tests never call a real model.
+- [x] Create 15–20 small coding tasks, each checked by its own tests.
+- [x] Add a command that runs them in temporary folders and reports success rate, tokens and time.
+- [x] Keep it out of CI, where tests never call a real model.
 - [ ] Compare the two loops, then ask for approval to delete the old one.
+
+**So far:** the new loop solved all 12 tasks it tried, at about 6,700 tokens each. [evals/RESULTS.md](evals/RESULTS.md) shows every task and compares the two loops.
+
+**Waiting for the owner to say when to run these.** They need more of Groq's daily tokens:
+
+1. Finish the last 4 tasks, about 28,000 tokens: `python evals/coding.py --missing`
+2. Measure the old loop, up to 128,000 tokens: `python evals/coding.py --loop planner --missing`
 
 **Done when:** one command prints a score, and that score is saved as the baseline.
 
