@@ -72,3 +72,17 @@ def test_aborted_approval_is_a_denial(monkeypatch, tmp_path):
 
     monkeypatch.setattr(cli.typer, "confirm", abort)
     assert cli._approve({"tool": "write_file", "input": {"file_path": "a.cpp"}}) is False
+
+
+def test_answers_with_brackets_are_shown_in_full(monkeypatch, tmp_path):
+    cli = importlib.import_module("apps.cli.main")
+    output = io.StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=output, width=100))
+
+    async def chat(*args, **kwargs):
+        return "Use a[i] in [/src/app]", None
+
+    monkeypatch.setattr(cli, "_run_chat", chat)
+    result = CliRunner().invoke(cli.app, ["hello"])
+    assert result.exit_code == 0, result.output
+    assert "Use a[i] in [/src/app]" in output.getvalue()

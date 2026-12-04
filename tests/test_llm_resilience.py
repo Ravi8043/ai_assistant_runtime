@@ -91,3 +91,82 @@ def test_stray_tool_call_is_retried_but_other_bad_requests_are_not():
 
     assert is_retryable_error(bad_request("tool_use_failed"))
     assert not is_retryable_error(bad_request("invalid_api_key"))
+
+
+def _rate_limited(seconds):
+    request = httpx.Request("POST", "https://example.test")
+    response = httpx.Response(429, request=request, headers={"retry-after": str(seconds)})
+    return groq.RateLimitError("slow down", response=response, body=None)
+
+
+class ChatProvider:
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+
+    async def chat(self, messages, tools):
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def _chat(monkeypatch, provider, fallback=None):
+    from assist_runtime.llm import retry
+
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(retry.asyncio, "sleep", sleep)
+    client = UnifiedLLMClient(provider=provider, fallback_provider=fallback, retries=3, timeout=1)
+    return lambda: asyncio.run(client.chat([], [])), waits
+
+
+def test_chat_waits_as_long_as_the_provider_asks(monkeypatch):
+    chat, waits = _chat(monkeypatch, ChatProvider(_rate_limited(42), "answer"))
+    assert chat() == "answer"
+    assert waits == [42]
+
+
+def test_chat_reports_a_wait_that_is_too_long(monkeypatch):
+    chat, waits = _chat(monkeypatch, ChatProvider(_rate_limited(900)))
+    with pytest.raises(groq.RateLimitError):
+        chat()
+    assert waits == []
+
+
+def test_chat_retries_malformed_tool_calls_and_uses_the_fallback(monkeypatch):
+    response = httpx.Response(400, request=httpx.Request("POST", "https://example.test"))
+    malformed = groq.BadRequestError("bad", response=response, body={"error": {"code": "tool_use_failed"}})
+    chat, _ = _chat(monkeypatch, ChatProvider(malformed, "second try"))
+    assert chat() == "second try"
+    chat, _ = _chat(monkeypatch, ChatProvider(_rate_limited(900)), ChatProvider("fallback"))
+    assert chat() == "fallback"
+
+
+def test_ollama_requests_use_the_configured_context_size(monkeypatch):
+    from assist_runtime.llm.providers.ollama import OllamaClient
+
+    client = OllamaClient(context_tokens=4096)
+    sent = {}
+
+    async def chat(**kwargs):
+        sent.update(kwargs)
+        return {"message": {"content": "hi"}}
+
+    monkeypatch.setattr(client.client, "chat", chat)
+    assert asyncio.run(client.generate("hello")) == "hi"
+    assert sent["options"]["num_ctx"] == client.tool_client.num_ctx == 4096
+
+
+def test_requested_waits_do_not_use_up_the_retries(monkeypatch):
+    limits = [_rate_limited(30) for _ in range(4)]
+    chat, waits = _chat(monkeypatch, ChatProvider(*limits, "answer"))
+    assert chat() == "answer"
+    assert waits == [30] * 4
+
+    chat, waits = _chat(monkeypatch, ChatProvider(*[_rate_limited(60) for _ in range(20)]))
+    with pytest.raises(groq.RateLimitError):
+        chat()
+    assert len(waits) == 5

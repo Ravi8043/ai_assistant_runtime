@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 from pathlib import Path
 
@@ -40,10 +41,18 @@ def resolve_workspace_path(path: str | Path, workspace: str | Path | None = None
 
 
 def parse_command(command: str) -> list[str]:
-    if any(token in command for token in (";", "&&", "||", "|", ">", "<", chr(96), "$(", "\n", "\r")):
+    # No shell runs the command, so operators inside quotes are ordinary text.
+    unquoted = re.sub(r""" "[^"]*" | '[^']*' """, "", command, flags=re.VERBOSE)
+    if any(token in unquoted for token in (";", "&&", "||", "|", ">", "<", chr(96), "$(")) or re.search(r"[\r\n]", command):
         raise ValueError("Shell operators are not supported; pass one argv-based command")
     try:
-        parts = shlex.split(command, posix=os.name != "nt")
+        lexer = shlex.shlex(command, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        if os.name == "nt":
+            # Backslashes separate folders on Windows; they do not escape characters.
+            lexer.escape = ""
+        parts = list(lexer)
     except ValueError as exc:
         raise ValueError(f"Invalid command arguments: {exc}") from exc
     if not parts:
@@ -136,6 +145,9 @@ def command_requires_approval(
 
     executable = Path(parts[0]).name.lower().removesuffix(".exe")
     args = parts[1:]
+    # A path can point to any program, whatever its name says.
+    if parts[0] != Path(parts[0]).name:
+        return True
     if executable in {"cmd", "powershell", "pwsh", "bash", "sh", "wsl"}:
         return True
     if executable == "echo":

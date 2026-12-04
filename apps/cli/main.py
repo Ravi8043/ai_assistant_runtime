@@ -56,14 +56,19 @@ class JarvisGroup(TyperGroup):
         ctx.params.setdefault("prompt", None)
         return remaining
 
-
+#creating main application
 app = typer.Typer(
     help="Local-first Jarvis assistant runtime",
     no_args_is_help=False,
     cls=JarvisGroup,
 )
+
+#adding sessions as subcommand group under jarvis
+#this makes it possible for commands like jarvis sessions list etc
 sessions_app = typer.Typer(help="Manage saved conversations")
 app.add_typer(sessions_app, name="sessions")
+
+
 console = Console()
 
 
@@ -74,14 +79,14 @@ _active_status: Status | None = None
 def _working(message: str) -> Iterator[None]:
     """Show a spinner that ``_approve`` can pause while it waits for an answer."""
     global _active_status
-    with console.status(message, spinner="dots") as status:
+    with console.status(message, spinner="aesthetic") as status:
         _active_status = status
         try:
             yield
         finally:
             _active_status = None
 
-
+#if a tool operation needed approval this fn displays text in a readable format
 def _describe_operation(tool_input: object, limit: int = 4000) -> Text:
     """Render tool input literally; markup parsing would hide text such as ``a[i]``."""
     if isinstance(tool_input, dict):
@@ -135,7 +140,7 @@ async def _run_repl(conversation_id: str | None = None) -> None:
         if conversation_id:
             resumed = await service.resume_pending(conversation_id)
             for response in resumed:
-                console.print(Panel.fit(response, title="Recovered execution"))
+                console.print(Panel.fit(Text(response), title="Recovered execution"))
         console.print("[bold red]Jarvis Runtime Started[/bold red]")
         console.print("[dim]Type 'exit' or 'quit' to stop[/dim]")
         while True:
@@ -149,14 +154,14 @@ async def _run_repl(conversation_id: str | None = None) -> None:
                 with _working("Jarvis is planning and working…"):
                     response = await service.chat(prompt, conversation_id=conversation_id)
                 conversation_id = service.last_conversation_id
-                console.print(Panel.fit(response, title="Jarvis"))
+                console.print(Panel.fit(Text(response), title="Jarvis"))
                 if conversation_id:
                     console.print(f"[dim]Conversation: {conversation_id}[/dim]")
             except KeyboardInterrupt:
                 break
             except Exception as error:
                 logger.exception("REPL request failed")
-                console.print(f"[bold red]Error:[/bold red] {error}")
+                console.print(Text(f"Error: {error}", style="red"))
         console.print("[dim]Jarvis session closed.[/dim]")
 
 
@@ -180,7 +185,7 @@ def jarvis(
             response, used_id = asyncio.run(_run_chat(" ".join(prompt), conversation_id))
         if used_id:
             console.print(f"[dim]Conversation: {used_id}[/dim]")
-        console.print(Panel.fit(response, title="Jarvis"))
+        console.print(Panel.fit(Text(response), title="Jarvis"))
         return
     asyncio.run(_run_repl(conversation_id))
 
@@ -209,9 +214,9 @@ def show_session(conversation_id: str = typer.Argument(...)) -> None:
     conversation = store.get(conversation_id)
     if not conversation:
         raise typer.BadParameter(f"Unknown conversation: {conversation_id}")
-    console.print(Panel(conversation.summary or "No summary yet.", title=conversation.title))
+    console.print(Panel(Text(conversation.summary or "No summary yet."), title=Text(conversation.title)))
     for message in store.messages(conversation_id):
-        console.print(Panel(message.content, title=message.role.title(), subtitle=message.created_at.astimezone().strftime("%Y-%m-%d %H:%M:%S")))
+        console.print(Panel(Text(message.content), title=message.role.title(), subtitle=message.created_at.astimezone().strftime("%Y-%m-%d %H:%M:%S")))
 
 
 @sessions_app.command("resume")
@@ -383,7 +388,7 @@ def ask(
         result = asyncio.run(workflow.run(state))
     if result.success:
         answer = result.state.step_outputs.get("answer", "No answer generated.")
-        console.print(Panel(str(answer), title="Repository answer"))
+        console.print(Panel(Text(str(answer)), title="Repository answer"))
         if result.artifacts:
             console.print(f"[dim]Saved: {', '.join(map(str, result.artifacts))}[/dim]")
     else:

@@ -215,7 +215,7 @@ New messages:
                     payload = getattr(interrupts[0], "value", {})
                     approved = await self._approve(payload if isinstance(payload, dict) else {})
                     result = await self.graph.ainvoke(Command(resume=approved), config=config)
-                elif "tool_executor" in (getattr(snapshot, "next", ()) or ()):
+                elif {"tool_executor", "run_tool"} & set(getattr(snapshot, "next", ()) or ()):
                     # The last durable checkpoint is before an external side
                     # effect. Its outcome cannot be known, so never replay it.
                     response = (

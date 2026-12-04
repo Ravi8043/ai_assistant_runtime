@@ -14,8 +14,14 @@ from assist_runtime.llm.core.types import LLMResponse, TokenUsage
 class OllamaClient(BaseLLM):
     provider_name = "ollama"
 
-    def __init__(self, model: str = "qwen3:8b", host: str | None = None) -> None:
+    def __init__(self, model: str = "qwen3:8b", host: str | None = None, context_tokens: int = 16_384) -> None:
+        from langchain_ollama import ChatOllama
+
         self.model = model
+        self.context_tokens = context_tokens
+        self.tool_client = ChatOllama(
+            model=model, base_url=host, num_ctx=context_tokens, temperature=0.2, reasoning=False
+        )
         self.client = ollama.AsyncClient(host=host) if host else ollama.AsyncClient()
 
     @staticmethod
@@ -28,7 +34,7 @@ class OllamaClient(BaseLLM):
         response = await self.client.chat(
             model=self.model,
             messages=[{"role": "user", "content": prompt}],
-            options={"temperature": temperature},
+            options={"temperature": temperature, "num_ctx": self.context_tokens},
         )
         message = self._field(response, "message", {})
         content = self._field(message, "content", "")
@@ -44,6 +50,9 @@ class OllamaClient(BaseLLM):
             finish_reason=self._field(response, "done_reason"),
         )
 
+    async def chat(self, messages: list[Any], tools: list[dict[str, Any]]) -> Any:
+        return await self.tool_client.bind_tools(tools).ainvoke(messages)
+
     async def generate(self, prompt: str, temperature: float = 0.7, **kwargs: Any) -> str:
         return (await self.generate_response(prompt, temperature=temperature, **kwargs)).content
 
@@ -51,7 +60,7 @@ class OllamaClient(BaseLLM):
         stream = await self.client.chat(
             model=self.model,
             messages=[{"role": "user", "content": prompt}],
-            options={"temperature": temperature},
+            options={"temperature": temperature, "num_ctx": self.context_tokens},
             stream=True,
         )
         async for response in stream:

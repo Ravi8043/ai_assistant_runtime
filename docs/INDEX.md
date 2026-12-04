@@ -22,7 +22,7 @@ For most changes, read [ORCHESTRATION.MD](../ORCHESTRATION.MD), then the [rules]
 | `apps/cli/` | Commands, interactive chat, approval prompt | [07 CLI, settings and tests](modules/07_apps_cli_config_tests.md) |
 | `src/assist_runtime/services/` | Running a chat turn, saving conversations | [04 Chat service and runtime](modules/04_runtime_caching_tracing.md) |
 | `src/assist_runtime/runtime/` | Startup, prompt context, cache, traces | [04 Chat service and runtime](modules/04_runtime_caching_tracing.md) |
-| `src/assist_runtime/graph/` | The agent loop: plan, run tools, reflect, answer | [01 Agent graph](modules/01_graph_orchestration.md) |
+| `src/assist_runtime/graph/` | The agent loop: call tools until the task is done, then answer | [01 Agent graph](modules/01_graph_orchestration.md) |
 | `src/assist_runtime/tools/` | Tools the agent can call, and their safety checks | [05 Tools](modules/05_tools_filesystem.md) |
 | `src/assist_runtime/llm/` | Groq and Ollama, retries, parsing JSON replies | [02 LLM](modules/02_llm_core_parsing.md) |
 | `src/assist_runtime/memory/` | Loading, chunking, indexing and searching text | [03 Memory and search](modules/03_memory_rag.md) |
@@ -55,10 +55,8 @@ Chat goes through the graph. The `analyze`, `summarize` and `ask` commands do no
 
 | I want to change… | Open |
 | --- | --- |
-| How the agent plans, or its planning prompt | [graph/nodes/planner.py](../src/assist_runtime/graph/nodes/planner.py) |
-| How it decides a task is finished | [graph/nodes/reflection.py](../src/assist_runtime/graph/nodes/reflection.py) |
-| The wording and style of answers | [graph/nodes/responder.py](../src/assist_runtime/graph/nodes/responder.py) |
-| The order of steps in the agent loop | [graph/builder.py](../src/assist_runtime/graph/builder.py) and [graph/edges/conditions.py](../src/assist_runtime/graph/edges/conditions.py) |
+| How the agent works, or its prompt | [graph/agent.py](../src/assist_runtime/graph/agent.py) |
+| The input a tool accepts | [tools/filesystem/inputs.py](../src/assist_runtime/tools/filesystem/inputs.py) |
 | How much history or tool output a prompt gets | [runtime/context.py](../src/assist_runtime/runtime/context.py) |
 | Which tools exist | [tools/bootstrap.py](../src/assist_runtime/tools/bootstrap.py) |
 | Which actions need approval | [tools/executor.py](../src/assist_runtime/tools/executor.py) and [tools/filesystem/security.py](../src/assist_runtime/tools/filesystem/security.py) |

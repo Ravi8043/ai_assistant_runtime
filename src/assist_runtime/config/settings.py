@@ -44,6 +44,7 @@ class RuntimeSettings(BaseModel):
     llm_model: str | None = None
     fallback_provider: Literal["groq", "ollama"] | None = None
     ollama_host: str | None = None
+    ollama_context_tokens: int = Field(default=16_384, ge=2048)
     llm_timeout_seconds: int = Field(default=120, ge=1, le=3600)
     llm_retries: int = Field(default=3, ge=1, le=10)
     embedding_provider: Literal["sentence_transformer", "ollama", "openai_compatible"] = "sentence_transformer"
@@ -51,9 +52,11 @@ class RuntimeSettings(BaseModel):
     embedding_base_url: str = "https://api.openai.com/v1"
     embedding_timeout_seconds: int = Field(default=30, ge=1, le=600)
     embedding_retries: int = Field(default=3, ge=1, le=10)
-    max_iterations: int = Field(default=10, ge=1, le=100)
+    agent_loop: Literal["tools", "planner"] = "tools"
+    max_iterations: int = Field(default=25, ge=1, le=100)
     max_plan_steps: int = Field(default=20, ge=1, le=100)
     max_tool_output_chars: int = Field(default=20_000, ge=1000)
+    request_budget_tokens: int = Field(default=5_000, ge=2000)
     context_budget_tokens: int = Field(default=8_000, ge=1000)
     model_context_window_tokens: int = Field(default=32_000, ge=2048)
     reserved_output_tokens: int = Field(default=2_000, ge=128)
@@ -112,6 +115,7 @@ class RuntimeSettings(BaseModel):
             "llm_model": "JARVIS_LLM_MODEL",
             "fallback_provider": "JARVIS_LLM_FALLBACK_PROVIDER",
             "ollama_host": "JARVIS_OLLAMA_HOST",
+            "ollama_context_tokens": "JARVIS_OLLAMA_CONTEXT_TOKENS",
             "llm_timeout_seconds": "JARVIS_LLM_TIMEOUT_SECONDS",
             "llm_retries": "JARVIS_LLM_RETRIES",
             "embedding_provider": "JARVIS_EMBEDDING_PROVIDER",
@@ -119,9 +123,11 @@ class RuntimeSettings(BaseModel):
             "embedding_base_url": "JARVIS_EMBEDDING_BASE_URL",
             "embedding_timeout_seconds": "JARVIS_EMBEDDING_TIMEOUT_SECONDS",
             "embedding_retries": "JARVIS_EMBEDDING_RETRIES",
+            "agent_loop": "JARVIS_AGENT_LOOP",
             "max_iterations": "JARVIS_MAX_ITERATIONS",
             "max_plan_steps": "JARVIS_MAX_PLAN_STEPS",
             "max_tool_output_chars": "JARVIS_MAX_TOOL_OUTPUT_CHARS",
+            "request_budget_tokens": "JARVIS_REQUEST_BUDGET_TOKENS",
             "context_budget_tokens": "JARVIS_CONTEXT_BUDGET_TOKENS",
             "model_context_window_tokens": "JARVIS_MODEL_CONTEXT_WINDOW_TOKENS",
             "reserved_output_tokens": "JARVIS_RESERVED_OUTPUT_TOKENS",

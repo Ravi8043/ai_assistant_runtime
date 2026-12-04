@@ -1,6 +1,6 @@
 # Jarvis Assistant Runtime
 
-Jarvis is a command-line AI agent that runs on your machine for a single user. It plans a request, runs tools inside one workspace folder, checks the results and answers. It remembers conversations between runs.
+Jarvis is a command-line AI agent that runs on your machine for a single user. It reads and edits code, runs tools inside one workspace folder, and uses each result to decide what to do next. It remembers conversations between runs.
 
 **Working on the code?** Start at [docs/INDEX.md](docs/INDEX.md). It maps every part of the repository and links to the page for each one.
 
@@ -31,7 +31,7 @@ Jarvis uses Groq by default, so put `GROQ_API_KEY` in your environment or in a `
 | `jarvis analyze .` | Write an architecture summary of a repository |
 | `jarvis summarize README.md` | Summarize one or more documents |
 
-Jarvis asks before it writes a file or runs any command that it doesn't recognize as read-only.
+Jarvis asks before it changes a file or runs any command that it doesn't recognize as read-only.
 
 ## Configure
 

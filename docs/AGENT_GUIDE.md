@@ -32,8 +32,8 @@ Read this before changing code. It applies to people and coding agents alike.
 ### Add a tool
 
 1. Create a `BaseTool` subclass in `src/assist_runtime/tools/filesystem/`. Set `name`, `description` and `risk_level`.
-2. Put the exact input shape in `description`. The planner sees only this and the name.
-3. Return a dict containing `success`, plus `error` on failure.
+2. Define its input in `tools/filesystem/inputs.py` and set `input_model`. Check number limits in the tool instead, because Groq rejects the whole reply when one is broken.
+3. Return a dict containing `success`, plus `error` on failure. To refuse a call before the user is asked, override `check`.
 4. Register it in `tools/bootstrap.py`.
 5. Test it in `tests/test_tools_safety.py`, including the denied case.
 
@@ -41,15 +41,15 @@ Any `risk_level` other than `read` or `safe` makes the tool ask for approval.
 
 ### Add or change a graph node
 
-1. Write the node factory in `src/assist_runtime/graph/nodes/`.
-2. Add it to `graph/builder.py`, and its routing to `graph/edges/conditions.py`.
+1. Write the step inside `build_agent_graph` in `graph/agent.py`.
+2. Connect it at the end of that function. Do not reuse a step name from the old loop.
 3. For a new state field, update `GraphState` in `graph/state.py` and the initial state in `ChatService.chat`.
 4. For a new custom type in state, add it to the serializer allowlist in `runtime/application.py`. Otherwise saved turns cannot be restored.
-5. Cover the whole path in `tests/test_graph_integration.py`.
+5. Cover the whole path in `tests/test_agent_loop.py`.
 
 ### Change a prompt
 
-Chat prompts are at the top of `planner.py`, `reflection.py` and `responder.py`. Workflow prompts are in `runtime/prompt_builder.py`. Both use Python formatting, so write literal braces as `{{` and `}}`.
+The chat prompt is at the top of `graph/agent.py`. Workflow prompts are in `runtime/prompt_builder.py`. Both use Python formatting, so write literal braces as `{{` and `}}`.
 
 ### Add a setting
 

@@ -10,7 +10,7 @@ Up: [Code map](../INDEX.md)
 | --- | --- |
 | [services/chat_service.py](../../src/assist_runtime/services/chat_service.py) | `ChatService` runs a turn, handles approvals, resumes unfinished turns and refreshes summaries |
 | [services/conversation_store.py](../../src/assist_runtime/services/conversation_store.py) | `SQLiteConversationStore` saves conversations, messages and the status of each turn |
-| [runtime/application.py](../../src/assist_runtime/runtime/application.py) | `open_chat_runtime` creates everything a chat needs and closes it afterwards. **Start here to see how the parts fit together** |
+| [runtime/application.py](../../src/assist_runtime/runtime/application.py) | `open_chat_runtime` creates everything a chat needs, picks the agent loop, and closes it all afterwards. **Start here to see how the parts fit together** |
 | [runtime/context.py](../../src/assist_runtime/runtime/context.py) | `ContextManager` chooses what goes into each prompt and keeps it within the token budget |
 | [runtime/cache.py](../../src/assist_runtime/runtime/cache.py) | `RuntimeCache` saves large data as JSON files and returns a reference |
 | [runtime/tracer.py](../../src/assist_runtime/runtime/tracer.py) | `WorkflowTracer` logs workflow steps. Chat turns are not traced |

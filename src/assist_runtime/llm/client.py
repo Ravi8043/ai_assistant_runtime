@@ -8,6 +8,8 @@ import random
 from collections.abc import AsyncIterator
 from typing import Any
 
+from langchain_core.messages import AIMessage, AnyMessage
+
 from assist_runtime.config.settings import RuntimeSettings
 from assist_runtime.llm.core.types import LLMResponse
 from assist_runtime.llm.providers.groq import GroqClient
@@ -18,9 +20,11 @@ from assist_runtime.llm.timeout import with_timeout
 logger = logging.getLogger(__name__)
 
 
-def _make_provider(name: str, model: str | None = None, host: str | None = None) -> Any:
+def _make_provider(
+    name: str, model: str | None = None, host: str | None = None, context_tokens: int = 16_384,
+) -> Any:
     if name == "ollama":
-        return OllamaClient(model=model or "qwen3:8b", host=host)
+        return OllamaClient(model=model or "qwen3:8b", host=host, context_tokens=context_tokens)
     if name == "groq":
         return GroqClient(model=model or "openai/gpt-oss-120b")
     raise ValueError(f"Unsupported LLM provider: {name}")
@@ -44,12 +48,13 @@ class UnifiedLLMClient:
         self.provider_name = provider_name or settings.llm_provider
         self.model = model or settings.llm_model
         self.provider = provider if provider is not None else _make_provider(
-            self.provider_name, self.model, settings.ollama_host
+            self.provider_name, self.model, settings.ollama_host, settings.ollama_context_tokens
         )
         self.fallback_provider = fallback_provider
         if self.fallback_provider is None and settings.fallback_provider:
             self.fallback_provider = _make_provider(
-                settings.fallback_provider, host=settings.ollama_host
+                settings.fallback_provider, host=settings.ollama_host,
+                context_tokens=settings.ollama_context_tokens,
             )
         self.timeout = timeout if timeout is not None else settings.llm_timeout_seconds
         self.retries = retries if retries is not None else settings.llm_retries
@@ -99,6 +104,22 @@ class UnifiedLLMClient:
     ) -> str:
         result = await self.generate_result(prompt, timeout=timeout, retries=retries, **kwargs)
         return result.content
+
+    async def chat(self, messages: list[AnyMessage], tools: list[dict[str, Any]]) -> AIMessage:
+        """Return the model's next message, which may ask for tool calls."""
+
+        async def call(provider: Any) -> AIMessage:
+            return await retry_async(
+                lambda: with_timeout(provider.chat(messages, tools), self.timeout), retries=self.retries
+            )
+
+        try:
+            return await call(self.provider)
+        except Exception as primary_error:
+            if self.fallback_provider is None or not is_retryable_error(primary_error):
+                raise
+            logger.warning("Primary LLM provider failed transiently; trying configured fallback")
+            return await call(self.fallback_provider)
 
     async def stream(
         self, prompt: str, timeout: float | None = None,

@@ -1,10 +1,13 @@
 import os
+import shutil
 import tempfile
 from assist_runtime.tools.base import BaseTool
+from assist_runtime.tools.filesystem.inputs import WriteFileInput
 
 
 class WriteFileTool(BaseTool):
     name = "write_file"
+    input_model = WriteFileInput
     risk_level = "write"
     description = 'Writes content to a file at the specified path. Required tool_input: {"file_path": "<file_path>", "content": "<file_content>"}'
     
@@ -27,16 +30,20 @@ class WriteFileTool(BaseTool):
         # Ensure the directory exists
         path = self.resolve_path(file_path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file() and "\r\n" not in content and b"\r\n" in path.read_bytes():
+            content = content.replace("\n", "\r\n")
         temporary_path = None
         try:
             with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=path.parent,
+                mode="w", encoding="utf-8", newline="", dir=path.parent,
                 prefix=f".{path.name}.", suffix=".tmp", delete=False,
             ) as handle:
                 temporary_path = handle.name
                 handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
+            if path.is_file():
+                shutil.copymode(path, temporary_path)
             os.replace(temporary_path, path)
         finally:
             if temporary_path and os.path.exists(temporary_path):

@@ -16,6 +16,8 @@ class GroqClient(BaseLLM):
 
         self.model = model
         self.client = ChatGroq(model=model)
+        # Retries happen in llm/retry.py, where waiting does not use up the time limit.
+        self.tool_client = ChatGroq(model=model, max_retries=0)
 
     @staticmethod
     def _response(message: Any, model: str) -> LLMResponse:
@@ -39,6 +41,9 @@ class GroqClient(BaseLLM):
     ) -> LLMResponse:
         message = await self.client.ainvoke(prompt, config={"metadata": kwargs}, temperature=temperature)
         return self._response(message, self.model)
+
+    async def chat(self, messages: list[Any], tools: list[dict[str, Any]]) -> Any:
+        return await self.tool_client.bind_tools(tools).ainvoke(messages, temperature=0.2)
 
     async def generate(self, prompt: str, temperature: float = 0.7, **kwargs: Any) -> str:
         return (await self.generate_response(prompt, temperature=temperature, **kwargs)).content

@@ -1,11 +1,13 @@
 from pathlib import Path
 
 from assist_runtime.tools.base import BaseTool
+from assist_runtime.tools.filesystem.inputs import ListDirInput
 
 
 class ListDirTool(BaseTool):
 
     name = "list_dir"
+    input_model = ListDirInput
 
     description = 'List files and folders in a directory. Required tool_input: {"path": "<directory_path>"}'
 

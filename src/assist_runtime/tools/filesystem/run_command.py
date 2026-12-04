@@ -11,6 +11,7 @@ from typing import Any
 
 from assist_runtime.config.settings import RuntimeSettings
 from assist_runtime.tools.base import BaseTool
+from assist_runtime.tools.filesystem.inputs import RunCommandInput
 from assist_runtime.tools.filesystem.security import (
     command_requires_approval,
     parse_command,
@@ -20,11 +21,36 @@ from assist_runtime.tools.filesystem.security import (
 
 class RunCommandTool(BaseTool):
     name = "run_command"
+    input_model = RunCommandInput
     risk_level = "command"
     description = (
         'Executes one argv-based command in the workspace. Shell operators are disabled. '
         'Required tool_input: {"command": "<command and args>", "cwd": "<working_directory>", "timeout": 60}'
     )
+
+    def check(self, input_data: dict[str, Any]) -> str | None:
+        try:
+            parse_command(str(input_data.get("command", "")))
+        except ValueError as exc:
+            return str(exc)
+        if not 1 <= input_data.get("timeout", 1) <= 3600:
+            return "timeout must be between 1 and 3600 seconds"
+        return None
+
+    @staticmethod
+    def _on_path(argv: list[str]) -> list[str]:
+        """Find the program through PATH, or return an empty list.
+
+        By default Windows looks first beside the running Python and in the current
+        folder. That ignores virtual environments and lets a project plant a git.exe.
+        """
+        if os.name != "nt" or argv[0] != Path(argv[0]).name:
+            return argv
+        name = argv[0] if argv[0].lower().endswith(".exe") else f"{argv[0]}.exe"
+        for folder in os.environ.get("PATH", "").split(os.pathsep):
+            if Path(folder).is_absolute() and (Path(folder) / name).is_file():
+                return [str(Path(folder) / name), *argv[1:]]
+        return []
 
     @staticmethod
     async def _read_bounded(stream: asyncio.StreamReader, limit: int) -> tuple[str, bool]:
@@ -69,6 +95,9 @@ class RunCommandTool(BaseTool):
         env_keys = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOME", "VIRTUAL_ENV"}
         env = {key: value for key, value in os.environ.items() if key.upper() in env_keys}
         kwargs: dict[str, Any] = {}
+        argv = self._on_path(argv)
+        if not argv:
+            return {"success": False, "error": f"Program not found: {command.split()[0]}"}
         if os.name == "nt":
             kwargs["creationflags"] = getattr(__import__("subprocess"), "CREATE_NEW_PROCESS_GROUP", 0)
         else:

@@ -20,6 +20,10 @@ class BaseTool(ABC):
 
         return resolve_workspace_path(path, self.workspace)
 
+    def check(self, input_data: Dict[str, Any]) -> str | None:
+        """Return why this call cannot work, so the user is not asked to approve it."""
+        return None
+
     #this method must be implemented by child classes
     @abstractmethod
     def execute(

@@ -134,6 +134,14 @@ class ContextManager:
             ("Repository evidence", repository_context, 2),
         ], budget=self._node_budget(0.65, 500))
 
+    def for_agent(self, summary: str = "", recent_history: str = "", retrieved_memory: str = "") -> str:
+        return self._select([
+            # The newest messages are at the end, and matter most for follow-up requests.
+            ("Recent conversation", recent_history[-self.budget_tokens * 2:], 0),
+            ("Conversation summary", summary, 1),
+            ("Relevant prior conversation", retrieved_memory, 1),
+        ])
+
     def for_router(self, step: str, tool_schema: str, permission: str = "") -> str:
         return self._select([
             ("Current plan step", step, 0), ("Tool input schema", tool_schema, 0),

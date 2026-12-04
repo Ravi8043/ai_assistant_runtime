@@ -24,12 +24,15 @@ Up: [Code map](../INDEX.md)
 | --- | --- |
 | `generate(prompt)` | The reply text |
 | `generate_result(prompt)` | An `LLMResponse` with text, model and token usage |
+| `chat(messages, tools)` | The model's next message, which may ask for tool calls. The agent loop uses this |
 | `stream(prompt)` | Text pieces as they arrive. The CLI does not use this yet |
 | `aclose()` | Nothing. Call it when you are finished |
 
 ## Retries
 
-Timeouts, connection errors, rate limits and server errors are retried. Other errors fail at once, with one exception: Groq returns status 400 with code `tool_use_failed` when the model tries to call a tool nobody offered. The request itself is fine, so it is sent again.
+Timeouts, connection errors, rate limits and server errors are retried. Other errors fail at once, with one exception: Groq returns status 400 with code `tool_use_failed` when the model tries to call a tool nobody offered. The request itself is fine, so it is sent again. If that keeps failing, the agent loop tells the model why.
+
+When a provider asks Jarvis to wait, the wait does not count as an attempt or towards the time limit. A single wait over 90 seconds is reported as an error.
 
 The fallback provider is tried only after a temporary failure, and it uses its own default model.
 

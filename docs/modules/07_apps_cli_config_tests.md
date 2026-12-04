@@ -44,8 +44,11 @@ Set these as environment variables or in `.env`. Invalid values stop Jarvis at s
 | `JARVIS_EMBEDDING_BASE_URL` | `https://api.openai.com/v1` | Address for `openai_compatible` |
 | `JARVIS_EMBEDDING_TIMEOUT_SECONDS` | `30` | Time limit for `openai_compatible` |
 | `JARVIS_EMBEDDING_RETRIES` | `3` | Attempts per embedding call |
-| `JARVIS_MAX_ITERATIONS` | `10` | Tool calls per turn |
-| `JARVIS_MAX_PLAN_STEPS` | `20` | Steps in a plan |
+| `JARVIS_OLLAMA_CONTEXT_TOKENS` | `16384` | Context size for Ollama |
+| `JARVIS_AGENT_LOOP` | `tools` | `planner` switches to the old loop |
+| `JARVIS_REQUEST_BUDGET_TOKENS` | `5000` | Estimated size of each request in the agent loop |
+| `JARVIS_MAX_ITERATIONS` | `25` | Tool calls per turn |
+| `JARVIS_MAX_PLAN_STEPS` | `20` | Steps in a plan, in the old loop |
 | `JARVIS_MAX_TOOL_OUTPUT_CHARS` | `20000` | Output kept from a command |
 | `JARVIS_CONTEXT_BUDGET_TOKENS` | `8000` | Context selected for a prompt |
 | `JARVIS_MODEL_CONTEXT_WINDOW_TOKENS` | `32000` | Size of the model's context window |
@@ -61,11 +64,12 @@ API keys use their providers' names: `GROQ_API_KEY` and `OPENAI_API_KEY`.
 
 | File | Covers |
 | --- | --- |
-| [test_graph_integration.py](../../tests/test_graph_integration.py) | The agent loop, replanning, limits and approval |
+| [test_agent_loop.py](../../tests/test_agent_loop.py) | The agent loop: tools, approval, limits and resuming |
+| [test_graph_integration.py](../../tests/test_graph_integration.py) | The old loop |
 | [test_checkpoint_integration.py](../../tests/test_checkpoint_integration.py) | Resuming after a restart |
 | [test_cli.py](../../tests/test_cli.py) | Commands and the approval prompt |
 | [test_tools_safety.py](../../tests/test_tools_safety.py) | Workspace boundary and command rules |
-| [test_llm_resilience.py](../../tests/test_llm_resilience.py) | Retries and fallback |
+| [test_llm_resilience.py](../../tests/test_llm_resilience.py) | Retries, rate-limit waits and fallback |
 | [test_conversation_store.py](../../tests/test_conversation_store.py) | Saved conversations |
 | [test_context_and_rag.py](../../tests/test_context_and_rag.py) | Prompt context, indexing and search |
 | [test_chroma_store.py](../../tests/test_chroma_store.py), [test_chroma_vector_store.py](../../tests/test_chroma_vector_store.py) | Semantic search storage |

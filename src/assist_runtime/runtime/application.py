@@ -10,6 +10,7 @@ from typing import Any
 import aiosqlite
 
 from assist_runtime.config.settings import RuntimeSettings, ensure_private_directory, secure_local_file
+from assist_runtime.graph.agent import build_agent_graph
 from assist_runtime.graph.builder import build_graph
 from assist_runtime.llm.client import UnifiedLLMClient
 from assist_runtime.llm.parsing.structured import StructuredOutputParser
@@ -71,14 +72,23 @@ async def open_chat_runtime(
         checkpointer = AsyncSqliteSaver(connection, serde=serde)
         if settings.checkpoint_db.exists():
             secure_local_file(settings.checkpoint_db)
-        graph = build_graph(
-            llm_client=llm_client,
-            tool_executor=tool_executor,
-            tool_registry=tool_registry,
-            parser=StructuredOutputParser(),
-            max_iterations=settings.max_iterations,
-            checkpointer=checkpointer,
-        )
+        if settings.agent_loop == "tools":
+            graph = build_agent_graph(
+                llm_client=llm_client,
+                tool_executor=tool_executor,
+                tool_registry=tool_registry,
+                request_budget_tokens=settings.request_budget_tokens,
+                checkpointer=checkpointer,
+            )
+        else:
+            graph = build_graph(
+                llm_client=llm_client,
+                tool_executor=tool_executor,
+                tool_registry=tool_registry,
+                parser=StructuredOutputParser(),
+                max_iterations=settings.max_iterations,
+                checkpointer=checkpointer,
+            )
         service = ChatService(
             graph=graph,
             conversation_store=conversation_store,

@@ -1,10 +1,13 @@
 import re
 from pathlib import Path
+from assist_runtime.memory.loaders.directory_loader import DirectoryLoader
 from assist_runtime.tools.base import BaseTool
+from assist_runtime.tools.filesystem.inputs import GrepSearchInput
 from assist_runtime.tools.filesystem.security import is_sensitive_path
 
 class GrepSearchTool(BaseTool):
     name = "grep_search"
+    input_model = GrepSearchInput
     description = 'Searches for text or regex patterns inside files. Required tool_input: {"query": "<text_to_find>", "path": "<starting_dir>"}'
 
     def execute(self, input_data: dict) -> dict:
@@ -28,10 +31,11 @@ class GrepSearchTool(BaseTool):
         except re.error as e:
             return {"success": False, "error": f"Invalid regex pattern: {e}"}
 
-        ignored_dirs = {".git", "node_modules", "__pycache__", "env", "venv"}
+        ignored_dirs = DirectoryLoader.IGNORE_DIRS
         ignored_exts = {".exe", ".dll", ".so", ".jpg", ".png", ".pdf", ".zip", ".tar", ".gz", ".pyc"}
         
         matches = []
+        root = self.resolve_path(".")
         
         def search_file(file_path: Path):
             if len(matches) >= 100:
@@ -46,7 +50,7 @@ class GrepSearchTool(BaseTool):
                 lines = file_path.read_text(encoding="utf-8", errors="strict").splitlines()
                 for i, line in enumerate(lines, 1):
                     if pattern.search(line):
-                        matches.append({"file": str(file_path), "line_number": i, "content": line.strip()[:500]})
+                        matches.append({"file": file_path.relative_to(root).as_posix(), "line_number": i, "content": line.strip()[:500]})
                         if len(matches) >= 100:
                             break
             except (UnicodeDecodeError, PermissionError, OSError):
